@@ -1,13 +1,14 @@
 {
   "name": "apex-cockpit",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
-  "description": "Apex Cockpit v1.8.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
+  "description": "Apex Cockpit v1.9.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
   "scripts": {
     "lint": "eslint -c .eslintrc.json main.js js/*.js data/*.js",
-    "syntax": "node --check main.js && node --check js/save.js && node --check js/ui.js && node --check js/utils.js && node --check js/weather.js && node --check js/hills.js && node --check js/i18n.js && node --check js/icons.js && node --check data/maps.js && node --check data/cars.js && node --check data/missions.js && node --check data/achievements.js && node --check data/progression.js && node --check data/quests.js && node --check data/spin.js",
-    "test": "npm run syntax && npm run lint",
-    "serve": "python3 -m http.server 8000"
+    "syntax": "node --check main.js && node --check js/save.js && node --check js/ui.js && node --check js/utils.js && node --check js/weather.js && node --check js/hills.js && node --check js/world-events.js && node --check js/i18n.js && node --check js/icons.js && node --check js/effects.js && node --check js/kids.js && node --check js/music.js && node --check data/maps.js && node --check data/cars.js && node --check data/missions.js && node --check data/achievements.js && node --check data/progression.js && node --check data/quests.js && node --check data/spin.js",
+    "test": "npm run syntax && npm run test:world && npm run lint",
+    "serve": "python3 -m http.server 8000",
+    "test:world": "node --test tests/world-events.test.mjs"
   },
   "devDependencies": {
     "eslint": "^8.57.0"

@@ -2,7 +2,7 @@
   "name": "Apex Cockpit",
   "short_name": "Apex Cockpit",
   "id": "./",
-  "description": "Apex Cockpit — a kids' 3D endless driving game. Race, collect coins, dodge traffic, unlock cars and maps. Offline, no ads, no accounts.",
+  "description": "Apex Cockpit \u2014 a kids' 3D endless driving game. Race, collect coins, dodge traffic, unlock cars and maps. Offline, no ads, no accounts.",
   "lang": "en",
   "start_url": "./index.html",
   "scope": "./",
@@ -40,23 +40,23 @@
   ],
   "screenshots": [
     {
-      "src": "assets/previews/city.png",
-      "sizes": "1280x720",
-      "type": "image/png",
+      "src": "assets/previews/city.webp",
+      "sizes": "1024x576",
+      "type": "image/webp",
       "form_factor": "wide",
       "label": "Driving through Sunset City"
     },
     {
-      "src": "assets/previews/desert.png",
-      "sizes": "1280x720",
-      "type": "image/png",
+      "src": "assets/previews/desert.webp",
+      "sizes": "1024x576",
+      "type": "image/webp",
       "form_factor": "wide",
       "label": "Driving across Desert Dunes"
     },
     {
-      "src": "assets/screenshots/hub-narrow.png",
-      "sizes": "1080x1920",
-      "type": "image/png",
+      "src": "assets/screenshots/hub-narrow.webp",
+      "sizes": "720x1280",
+      "type": "image/webp",
       "form_factor": "narrow",
       "label": "The Apex Cockpit main menu on a phone"
     }

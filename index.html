@@ -148,7 +148,7 @@
     </section>
     <section class="hub-cards">
       <div class="hub-card hub-map-card">
-        <img id="hub-map-img" loading="eager" decoding="async" alt="Selected map preview">
+        <img width="1024" height="576" id="hub-map-img" loading="eager" decoding="async" alt="Selected map preview">
         <div class="hub-card-body">
           <b id="hub-map-name">Sunset City</b>
           <span id="hub-map-meta">Best: 0 m</span>
@@ -156,7 +156,7 @@
         </div>
       </div>
       <div class="hub-card hub-car-card">
-        <img id="hub-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.png" alt="Selected car in the showroom" onerror="this.style.display='none'">
+        <img width="480" height="270" id="hub-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.webp" alt="Selected car in the showroom" onerror="this.style.display='none'">
         <div class="hub-card-body">
           <b id="hub-car-name">Pocket Rocket</b>
           <span id="hub-car-meta">Top speed 165 km/h &middot; 0&ndash;100 6.9 s</span>
@@ -234,18 +234,18 @@
   <button class="arrow-btn" id="garage-next" title="Next car" aria-label="Next car" data-i18n-aria="aria.nextCar">&#8250;</button>
   <div id="garage-rotate"><button id="garage-rot-l" title="Rotate car left" aria-label="Rotate car left" data-i18n-aria="aria.rotateLeft">&#10226;</button><button id="garage-rot-r" title="Rotate car right" aria-label="Rotate car right" data-i18n-aria="aria.rotateRight">&#10227;</button></div>
   <div id="garage-thumbs">
-    <button class="thumb" data-car="pocket_rocket"><img src="assets/cars/thumbs/pocket_rocket.png" loading="eager" decoding="async" alt="Pocket Rocket in the showroom" onerror="this.style.display='none'"><b>Pocket Rocket</b><span>FREE</span></button>
-    <button class="thumb" data-car="metro_cruiser"><img src="assets/cars/thumbs/metro_cruiser.png" loading="eager" decoding="async" alt="Metro Cruiser in the showroom" onerror="this.style.display='none'"><b>Metro Cruiser</b><span>FREE at 2,500 earned</span></button>
-    <button class="thumb" data-car="trail_titan"><img src="assets/cars/thumbs/trail_titan.png" loading="eager" decoding="async" alt="Trail Titan in the showroom" onerror="this.style.display='none'"><b>Trail Titan</b><span>FREE at 6,000 earned</span></button>
-    <button class="thumb" data-car="solar_fang"><img src="assets/cars/thumbs/solar_fang.png" loading="eager" decoding="async" alt="Solar Fang in the showroom" onerror="this.style.display='none'"><b>Solar Fang</b><span>FREE at 12,000 earned</span></button>
-    <button class="thumb" data-car="storm"><img src="assets/cars/thumbs/storm.png" loading="eager" decoding="async" alt="Apex Storm in the showroom" onerror="this.style.display='none'"><b>Apex Storm</b><span>FREE at 25,000 earned</span></button>
+    <button class="thumb" data-car="pocket_rocket"><img width="480" height="270" src="assets/cars/thumbs/pocket_rocket.webp" loading="eager" decoding="async" alt="Pocket Rocket in the showroom" onerror="this.style.display='none'"><b>Pocket Rocket</b><span>FREE</span></button>
+    <button class="thumb" data-car="metro_cruiser"><img width="480" height="270" src="assets/cars/thumbs/metro_cruiser.webp" loading="eager" decoding="async" alt="Metro Cruiser in the showroom" onerror="this.style.display='none'"><b>Metro Cruiser</b><span>FREE at 2,500 earned</span></button>
+    <button class="thumb" data-car="trail_titan"><img width="480" height="270" src="assets/cars/thumbs/trail_titan.webp" loading="eager" decoding="async" alt="Trail Titan in the showroom" onerror="this.style.display='none'"><b>Trail Titan</b><span>FREE at 6,000 earned</span></button>
+    <button class="thumb" data-car="solar_fang"><img width="480" height="270" src="assets/cars/thumbs/solar_fang.webp" loading="eager" decoding="async" alt="Solar Fang in the showroom" onerror="this.style.display='none'"><b>Solar Fang</b><span>FREE at 12,000 earned</span></button>
+    <button class="thumb" data-car="storm"><img width="480" height="270" src="assets/cars/thumbs/storm.webp" loading="eager" decoding="async" alt="Apex Storm in the showroom" onerror="this.style.display='none'"><b>Apex Storm</b><span>FREE at 25,000 earned</span></button>
   </div>
 </div>
 
 <!-- v1.8 Phase 4: showroom loading card — shown while a car GLB loads so
      the turntable is never an empty void (silhouette thumb + shimmer). -->
 <div id="garage-loading" class="hidden" role="status" aria-live="polite">
-  <img id="garage-loading-img" alt="" decoding="async">
+  <img width="480" height="270" id="garage-loading-img" alt="" decoding="async">
   <div class="garage-loading-name" id="garage-loading-name">Loading…</div>
   <div class="garage-loading-bar"><i></i></div>
 </div>
@@ -260,7 +260,7 @@
     <div class="sub" style="text-align:center;" data-i18n="maps.sub">All five maps are unlocked — pick one and drive. Best distance is saved per map.</div>
     <div class="map-layout">
       <div class="map-hero">
-        <img id="map-hero-img" loading="lazy" decoding="async" src="assets/previews/city.png" alt="Selected map preview">
+        <img width="1024" height="576" id="map-hero-img" loading="lazy" decoding="async" src="assets/previews/city.webp" alt="Selected map preview">
         <div class="map-hero-shade"></div>
         <div class="map-hero-badge" id="map-hero-badge">&#10003; SELECTED</div>
         <div class="map-hero-info">
@@ -301,7 +301,7 @@
     </div>
     <div class="upg-layout">
       <div class="upg-side">
-        <img id="upg-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.png" alt="Selected car in the showroom" onerror="this.style.display='none'">
+        <img width="480" height="270" id="upg-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.webp" alt="Selected car in the showroom" onerror="this.style.display='none'">
         <div class="upg-wallet"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <b><span id="upgrades-coins">0</span> coins</b></div>
         <div id="upg-bars"></div>
         <div class="upg-summary" id="upg-summary"></div>
@@ -346,8 +346,9 @@
 
     <div class="set-tabpage" data-stabpage="graphics">
       <div class="set-cat"><h3 data-i18n="settings.tab.graphics">GRAPHICS</h3>
-        <div class="set-row"><label data-i18n="settings.graphicsPreset">Graphics preset</label><div class="seg" id="set-graphics"><button data-v="low" data-i18n="settings.low">LOW</button><button data-v="medium" data-i18n="settings.medium">MEDIUM</button><button data-v="high" data-i18n="settings.high">HIGH</button></div></div>
+        <div class="set-row set-graphics-row"><label data-i18n="settings.graphicsPreset">Graphics preset</label><div class="seg seg-graphics" id="set-graphics"><button data-v="low" data-graphics="low" data-i18n="settings.low">LOW</button><button data-v="medium" data-graphics="medium" data-i18n="settings.medium">MEDIUM</button><button data-v="high" data-graphics="high" data-i18n="settings.high">HIGH</button><button data-v="ultra" data-graphics="ultra" data-i18n="settings.ultra">ULTRA</button></div></div>
         <div class="set-note" id="set-graphics-note"></div>
+        <div class="set-note" data-i18n="settings.mobileDefault">On a phone, Apex starts on Low so driving stays smooth. You can raise it any time — your choice is saved.</div>
         <div class="set-row"><label data-i18n="settings.resScale">Resolution scale</label><div class="seg" id="set-resscale"><button data-v="1">100%</button><button data-v="0.75">75%</button><button data-v="0.5">50%</button></div></div>
         <div class="set-note">Lowering the render resolution is the fastest way to smooth play on a slow phone — the menus stay sharp.</div>
         <div class="set-row"><label data-i18n="settings.shadows">Shadows</label><button class="btn ghost small" id="set-shadows">ON</button></div>
@@ -463,7 +464,7 @@
       <div class="set-cat"><h3>CREDITS AND HELP</h3>
         <div class="set-note" id="settings-credits">Cars: &ldquo;Hot Hatchback&rdquo;, &ldquo;Sport Sedan&rdquo;, &ldquo;Luxury SUV&rdquo;, &ldquo;Mid-Engine Supercar&rdquo;, &ldquo;Grand Tourer&rdquo; by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 &mdash; recoloured. Traffic cars: Kenney Car Kit, CC0. Built with Three.js. Apex Cockpit is a free, offline game &mdash; no ads, no purchases, no accounts, no tracking. Stuck? Steer A/D, accelerate W, brake S, pause Esc, switch camera C.</div>
         <div class="set-note">How to play: steer with A / D or the arrow keys, accelerate with W, brake with S, nitro with N, switch camera with C, pause with Esc or P, restart a run with R. On a phone, drag the wheel or use the buttons, and hold GAS to drive. Change any key on the CONTROLS tab.</div>
-        <div class="set-note" id="settings-version">Apex Cockpit v1.8.0 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
+        <div class="set-note" id="settings-version">Apex Cockpit v1.9.0 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
       </div>
     </div>
         </div>
@@ -500,14 +501,14 @@
     <div class="panel-body">
     <div class="sub" style="text-align:center;" data-i18n="modes.sub">Pick how you want to drive. Every mode is a real game, not a card.</div>
     <div id="mode-grid">
-      <button class="mode-card" id="mode-endless"><img class="mode-img" loading="eager" decoding="async" id="mode-img-endless" src="assets/previews/city.png" alt="Endless Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg> Endless Drive</b><span>The classic run: dodge traffic, collect coins, chase your best distance. A crash ends the run.</span><span class="mode-tag">ON YOUR SELECTED MAP</span><span class="mode-stat" id="mode-stat-endless"></span></button>
-      <button class="mode-card" id="mode-mission"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/city.png" alt="Mission Mode preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg> Mission Mode</b><span>25 missions across 5 maps — distance, coins, near-misses, speed, timed runs and off-road driving. Earn coin rewards.</span><span class="mode-tag">25 MISSIONS</span><span class="mode-stat" id="mode-stat-mission"></span></button>
-      <button class="mode-card" id="mode-timetrial"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/highway.png" alt="Time Trial preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Time Trial</b><span>Race 2 km against the clock on any map, through 4 checkpoints. Beat your best time per map.</span><span class="mode-tag">2 KM &middot; 4 CHECKPOINTS</span><span class="mode-stat" id="mode-stat-timetrial"></span></button>
-      <button class="mode-card" id="mode-checkpoint"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/snow.png" alt="Checkpoint Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Checkpoint Rush</b><span>Beat the clock — 60 seconds to start, +15 seconds at every 500 m checkpoint. Reach 2 km to finish.</span><span class="mode-tag">60 S &middot; +15 S PER CHECKPOINT</span><span class="mode-stat" id="mode-stat-checkpoint"></span></button>
-      <button class="mode-card" id="mode-daily"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/city.png" alt="Daily Challenge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> Daily Challenge</b><span>Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.</span><span class="mode-tag">SEEDED ROAD &middot; TODAY ONLY</span><span class="mode-stat" id="mode-stat-daily"></span></button>
-      <button class="mode-card" id="mode-convoy"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/forest.png" alt="Convoy Dodge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg> Convoy Dodge</b><span>Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?</span><span class="mode-tag">HEAVY TRAFFIC &middot; FREE LANE GUARANTEED</span><span class="mode-stat" id="mode-stat-convoy"></span></button>
-      <button class="mode-card" id="mode-coinrush"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/desert.png" alt="Coin Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a5.5 5.5 0 1 1 5 5.5"/></svg> Coin Rush</b><span>Dense coin routes, tighter traffic, double coin pickups. Epic &amp; Legendary cars earn +25% more.</span><span class="mode-tag">DOUBLE COINS &middot; TIGHT TRAFFIC</span><span class="mode-stat" id="mode-stat-coinrush"></span></button>
-      <button class="mode-card" id="mode-freedrive"><img class="mode-img" loading="eager" decoding="async" src="assets/cars/thumbs/trail_titan.png" alt="Free Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg> Free Drive</b><span>Relaxed driving on your selected map — no timer, no crash-ends-run. Bumps just slow you down. Coins still count.</span><span class="mode-tag">NO PRESSURE</span><span class="mode-stat" id="mode-stat-freedrive"></span></button>
+      <button class="mode-card" id="mode-endless"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" id="mode-img-endless" src="assets/previews/city.webp" alt="Endless Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg> Endless Drive</b><span>The classic run: dodge traffic, collect coins, chase your best distance. A crash ends the run.</span><span class="mode-tag">ON YOUR SELECTED MAP</span><span class="mode-stat" id="mode-stat-endless"></span></button>
+      <button class="mode-card" id="mode-mission"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Mission Mode preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg> Mission Mode</b><span>25 missions across 5 maps — distance, coins, near-misses, speed, timed runs and off-road driving. Earn coin rewards.</span><span class="mode-tag">25 MISSIONS</span><span class="mode-stat" id="mode-stat-mission"></span></button>
+      <button class="mode-card" id="mode-timetrial"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/highway.webp" alt="Time Trial preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Time Trial</b><span>Race 2 km against the clock on any map, through 4 checkpoints. Beat your best time per map.</span><span class="mode-tag">2 KM &middot; 4 CHECKPOINTS</span><span class="mode-stat" id="mode-stat-timetrial"></span></button>
+      <button class="mode-card" id="mode-checkpoint"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/snow.webp" alt="Checkpoint Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Checkpoint Rush</b><span>Beat the clock — 60 seconds to start, +15 seconds at every 500 m checkpoint. Reach 2 km to finish.</span><span class="mode-tag">60 S &middot; +15 S PER CHECKPOINT</span><span class="mode-stat" id="mode-stat-checkpoint"></span></button>
+      <button class="mode-card" id="mode-daily"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Daily Challenge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> Daily Challenge</b><span>Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.</span><span class="mode-tag">SEEDED ROAD &middot; TODAY ONLY</span><span class="mode-stat" id="mode-stat-daily"></span></button>
+      <button class="mode-card" id="mode-convoy"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/forest.webp" alt="Convoy Dodge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg> Convoy Dodge</b><span>Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?</span><span class="mode-tag">HEAVY TRAFFIC &middot; FREE LANE GUARANTEED</span><span class="mode-stat" id="mode-stat-convoy"></span></button>
+      <button class="mode-card" id="mode-coinrush"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/desert.webp" alt="Coin Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a5.5 5.5 0 1 1 5 5.5"/></svg> Coin Rush</b><span>Dense coin routes, tighter traffic, double coin pickups. Epic &amp; Legendary cars earn +25% more.</span><span class="mode-tag">DOUBLE COINS &middot; TIGHT TRAFFIC</span><span class="mode-stat" id="mode-stat-coinrush"></span></button>
+      <button class="mode-card" id="mode-freedrive"><img width="480" height="270" class="mode-img" loading="eager" decoding="async" src="assets/cars/thumbs/trail_titan.webp" alt="Free Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg> Free Drive</b><span>Relaxed driving on your selected map — no timer, no crash-ends-run. Bumps just slow you down. Coins still count.</span><span class="mode-tag">NO PRESSURE</span><span class="mode-stat" id="mode-stat-freedrive"></span></button>
     </div>
         </div>
     <div class="row panel-foot" style="margin-top:18px;">

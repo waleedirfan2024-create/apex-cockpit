@@ -4,7 +4,7 @@
 // activate. Navigation requests are network-first (fresh HTML when online,
 // cached shell when offline); same-origin static assets are cache-first
 // with a network refresh in the background.
-const APP_VERSION = '1.8.0'; // v1.8.0: premium visual transformation (visual-only)
+const APP_VERSION = '1.9.0'; // v1.9.0: phone performance + dynamic world
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.
@@ -47,6 +47,7 @@ const PRECACHE = [
   './js/utils.js',
   './js/weather.js',
   './js/hills.js',
+  './js/world-events.js',
   './data/achievements.js',
   './data/cars.js',
   './data/maps.js',
@@ -67,11 +68,11 @@ const PRECACHE = [
   './assets/cars/luxury-suv.glb',
   './assets/cars/mid-engine-supercar.glb',
   './assets/cars/grand-tourer.glb',
-  './assets/cars/thumbs/pocket_rocket.png',
-  './assets/cars/thumbs/metro_cruiser.png',
-  './assets/cars/thumbs/trail_titan.png',
-  './assets/cars/thumbs/solar_fang.png',
-  './assets/cars/thumbs/storm.png',
+  './assets/cars/thumbs/pocket_rocket.webp',
+  './assets/cars/thumbs/metro_cruiser.webp',
+  './assets/cars/thumbs/trail_titan.webp',
+  './assets/cars/thumbs/solar_fang.webp',
+  './assets/cars/thumbs/storm.webp',
   './assets/traffic/sedan.glb',
   './assets/traffic/taxi.glb',
   './assets/traffic/van.glb',
@@ -79,11 +80,11 @@ const PRECACHE = [
   './assets/traffic/truck.glb',
   './assets/traffic/police.glb',
   './assets/traffic/Textures/colormap.png',
-  './assets/previews/city.png',
-  './assets/previews/desert.png',
-  './assets/previews/forest.png',
-  './assets/previews/highway.png',
-  './assets/previews/snow.png',
+  './assets/previews/city.webp',
+  './assets/previews/desert.webp',
+  './assets/previews/forest.webp',
+  './assets/previews/highway.webp',
+  './assets/previews/snow.webp',
 ];
 
 self.addEventListener('install', (event) => {
@@ -135,10 +136,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets, refreshed in the background.
+  // Cache-first for static assets. v1.9.0: the cache name is versioned
+  // (APP_VERSION), so precached assets need no background revalidation —
+  // that only competed with the game for CPU/network on entry phones.
+  // Query variants (?map=) match the precached file via ignoreSearch.
   event.respondWith(
-    caches.match(req, { ignoreSearch: false }).then((cached) => {
-      const network = fetch(req)
+    caches.match(req, { ignoreSearch: true }).then((cached) => {
+      if (cached) return cached;
+      return fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -146,8 +151,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => cached || new Response('', { status: 504, statusText: 'Offline and not cached' }));
-      return cached || network;
+        .catch(() => new Response('', { status: 504, statusText: 'Offline and not cached' }));
     })
   );
 });
