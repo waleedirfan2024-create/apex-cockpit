@@ -43,7 +43,7 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
   function hat(at, vol) {
     if (!noiseBuf || vol <= 0.001) return;
     const src = AC.createBufferSource(); src.buffer = noiseBuf;
-    const f = AC.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6000;
+    const f = AC.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 4200; // v1.9.1 softer hats
     const g = AC.createGain();
     g.gain.setValueAtTime(vol, at);
     g.gain.exponentialRampToValueAtTime(0.001, at + 0.04);
@@ -62,9 +62,9 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
     if (kind === 'back') { note(440, AC.currentTime, 0.08, 0.10, 'sine', sfxBus); note(330, AC.currentTime + 0.05, 0.09, 0.08, 'sine', sfxBus); return; }
     if (kind === 'error') { // soft low buzz, never harsh
       const o = AC.createOscillator(), g = AC.createGain();
-      o.type = 'sawtooth'; o.frequency.setValueAtTime(140, AC.currentTime);
+      o.type = 'triangle'; o.frequency.setValueAtTime(140, AC.currentTime); // v1.9.1 soft
       o.frequency.exponentialRampToValueAtTime(90, AC.currentTime + 0.25);
-      g.gain.setValueAtTime(0.07, AC.currentTime);
+      g.gain.setValueAtTime(0.045, AC.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.28);
       o.connect(g); g.connect(sfxBus); o.start(); o.stop(AC.currentTime + 0.3);
       return;
@@ -100,8 +100,8 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
       if (stepInChord % chord.tones.length === 0) chordIdx = (chordIdx + 1) % CHORDS.length;
       if (mode === 'driving') {
         // Bass pulse on each chord change + hat ticks between notes.
-        if (stepInChord % chord.tones.length === 1) note(chord.bass, nextNoteAt, 0.5, 0.04 + 0.08 * intensity, 'sawtooth');
-        hat(nextNoteAt + gap / 2, 0.05 * intensity);
+        if (stepInChord % chord.tones.length === 1) note(chord.bass, nextNoteAt, 0.5, 0.035 + 0.05 * intensity, 'triangle'); // v1.9.1 soft bass (was sawtooth)
+        hat(nextNoteAt + gap / 2, 0.022 * intensity); // v1.9.1 softer hats
       }
       nextNoteAt += gap;
     }

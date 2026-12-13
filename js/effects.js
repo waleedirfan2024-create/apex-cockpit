@@ -31,7 +31,7 @@ export function initEffects(scene) {
   for (let i = 0; i < AMBIENT_N; i++) {
     aPos[i * 3] = rnd(-70, 70);
     aPos[i * 3 + 1] = rnd(0, 26);
-    aPos[i * 3 + 2] = rnd(-180, 40);
+    aPos[i * 3 + 2] = rnd(-180, -14); // v1.9.1: never near/behind the camera (was -180..40: points at the lens rendered as huge blurry blobs)
     aSeed[i] = rnd(0, 100);
   }
   const aGeo = new THREE.BufferGeometry();
@@ -50,7 +50,7 @@ export function initEffects(scene) {
   const bGeo = new THREE.BufferGeometry();
   bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
   bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
-  const bMat = new THREE.PointsMaterial({ size: 0.55, map: glowTex, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+  const bMat = new THREE.PointsMaterial({ size: 0.36, /* v1.9.1: 0.55 at the rear tyres filled the chase view with blurry orbs */ map: glowTex, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
   const bPoints = new THREE.Points(bGeo, bMat);
   bPoints.frustumCulled = false;
   scene.add(bPoints);
@@ -82,7 +82,7 @@ export function setAmbientStyle(color, size, opacity = 0.75) {
 
 // Ambient drift (moved verbatim from main.js updateParticles): kind is the
 // map's particle kind ('snow' | 'dust' | leaves). time is G.time.
-export function updateEffects(dt, kind, time) {
+export function updateEffects(dt, kind, time, dz = 0) { // dz = treadmill scroll this frame (v1.9.1)
   if (ambient && ambient.points.visible) {
     const p = ambient.pos, s = ambient.seed;
     const n = ambient.drawn === undefined ? AMBIENT_N : ambient.drawn;
@@ -94,7 +94,8 @@ export function updateEffects(dt, kind, time) {
       else { y -= (0.7 + (sd % 0.8)) * dt; x += Math.sin(time * 1.4 + sd) * dt * 1.2; } // leaves
       if (y < 0) y = rnd(18, 26);
       if (x > 75) x = -75; if (x < -75) x = 75;
-      if (z > 40) z = -180;
+      z += dz * 0.94; // v1.9.1: drift streams past like the world (slight parallax)
+      if (z > -14) z -= 166; // recycle far ahead, never at the lens
       p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z;
     }
     ambient.geo.attributes.position.needsUpdate = true;
@@ -111,7 +112,12 @@ export function updateEffects(dt, kind, time) {
       burst.vel[i * 3 + 2] *= (1 - 1.5 * dt);
       burst.pos[i * 3] += burst.vel[i * 3] * dt;
       burst.pos[i * 3 + 1] += burst.vel[i * 3 + 1] * dt;
-      burst.pos[i * 3 + 2] += burst.vel[i * 3 + 2] * dt;
+      // v1.9.1: bursts scroll with the treadmill world. Before, tyre
+      // dust hung motionless between car and chase camera, stacking
+      // into a blurry sand mass in front of the player. Kill before
+      // the camera plane so a particle can never fill the screen.
+      burst.pos[i * 3 + 2] += burst.vel[i * 3 + 2] * dt + dz;
+      if (burst.pos[i * 3 + 2] > 3.0) { burst.life[i] = 0; burst.pos[i * 3 + 1] = -100; }
     }
     if (any) burst.geo.attributes.position.needsUpdate = true;
   }
@@ -147,4 +153,18 @@ export function burstActive() {
   let n = 0;
   for (let i = 0; i < BURST_N; i++) if (burst.life[i] > 0) n++;
   return n;
+}
+
+// v1.9.1 read-only probe: proves no ambient/burst point can sit at the lens.
+export function particleState() {
+  let aMaxZ = -Infinity, bMaxZ = -Infinity, bAlive = 0;
+  if (ambient) { const n = ambient.drawn === undefined ? AMBIENT_N : ambient.drawn;
+    for (let i = 0; i < n; i++) aMaxZ = Math.max(aMaxZ, ambient.pos[i * 3 + 2]); }
+  if (burst) for (let i = 0; i < BURST_N; i++) if (burst.life[i] > 0) { bAlive++; bMaxZ = Math.max(bMaxZ, burst.pos[i * 3 + 2]); }
+  return { ambientVisible: ambient ? ambient.points.visible : false,
+    ambientDrawn: ambient ? (ambient.drawn ?? AMBIENT_N) : 0,
+    ambientMaxZ: aMaxZ === -Infinity ? null : +aMaxZ.toFixed(2),
+    ambientSize: ambient ? ambient.points.material.size : null,
+    burstAlive: bAlive, burstMaxZ: bMaxZ === -Infinity ? null : +bMaxZ.toFixed(2),
+    burstSize: burst ? burst.points.material.size : null };
 }
