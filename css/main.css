@@ -3362,3 +3362,154 @@ body.gfx-low #steer-btns button{
   #hud-nitro #btn-nitro{display:none;}
   #hud-nitro{padding:6px 8px;}
 }
+
+/* ================= v1.9.2: real steering wheel + phone HUD =================
+   Waleed's 2026-12-13 phone screenshot proved the v1.9.0/v1.9.1 HUD
+   still covered the road: objective + weather + speed card + five
+   labelled buttons + banners/toasts stacked into the centre. The phone
+   landscape layout below is deliberately minimal — one slim top strip,
+   status only at the edges, notifications in a shallow top lane, and
+   the road centre left clear. Desktop/fine-pointer HUD stays richer. */
+
+/* --- realistic steering wheel (all touch sizes) --- */
+#wheel{background:radial-gradient(circle,rgba(5,8,18,.08) 52%,rgba(5,8,18,.34) 72%,rgba(5,8,18,.58) 100%);
+  border:0;box-shadow:0 14px 30px rgba(0,0,0,.42),inset 0 0 0 1px rgba(255,255,255,.12);
+  backdrop-filter:none;-webkit-backdrop-filter:none;overflow:visible;}
+#wheel::before{display:none;}
+#wheel .wheel-column{position:absolute;left:50%;top:58%;width:34%;height:48%;
+  transform:translateX(-50%);border-radius:0 0 18px 18px;pointer-events:none;
+  background:linear-gradient(90deg,#080b12,#2a303c 32%,#596273 50%,#202633 72%,#05070c);
+  box-shadow:0 12px 22px rgba(0,0,0,.45);}
+#wheel .wheel-rotor{position:absolute;inset:0;width:100%;height:100%;display:block;
+  pointer-events:none;transform-origin:50% 50%;will-change:transform;
+  filter:drop-shadow(0 7px 10px rgba(0,0,0,.48));}
+#wheel:active{border-color:transparent;}
+#wheel:active .wheel-rotor{filter:drop-shadow(0 5px 8px rgba(0,0,0,.5)) brightness(1.08);}
+#wheel .lbl{bottom:-17px;font-size:10px;letter-spacing:.24em;opacity:.72;}
+body.gfx-low #wheel{backdrop-filter:none;-webkit-backdrop-filter:none;}
+.pause-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:2px 0 12px;}
+.pause-controls .btn{min-height:44px;}
+
+/* --- phone landscape driving HUD --- */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:760px){
+  #hud::before{background:linear-gradient(180deg,rgba(4,6,18,.34),rgba(4,6,18,0) 62px),
+    linear-gradient(0deg,rgba(4,6,18,.24),rgba(4,6,18,0) 72px);}
+  #hud .hud-chip,#hud-event,.pu-chip,#hud-nitro,.toast-item{backdrop-filter:none;-webkit-backdrop-filter:none;
+    box-shadow:0 3px 12px rgba(0,0,0,.34);}
+  /* left top strip: pause + camera + horn only */
+  #hud-topleft{top:calc(6px + var(--safe-t));left:calc(8px + var(--safe-l));gap:5px;max-width:none;pointer-events:none;}
+  .hud-tl-row{gap:6px;}
+  #hud-topleft .icon-btn{pointer-events:auto;}
+  #btn-pause{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:13px;}
+  #hud-map,#hud-hill,#hud-mission,#hud-combo,#hud-assist,#hud-lights,#hud-drift{display:none !important;}
+  #hud-objective{position:fixed;top:calc(6px + var(--safe-t));left:calc(156px + var(--safe-l));
+    width:max-content;max-width:min(205px,25vw);height:44px;padding:5px 10px;border-radius:13px;
+    font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    display:flex;align-items:center;gap:6px;transition:opacity .45s ease,visibility .45s;}
+  #hud-objective br,#hud-objective .obj-bar{display:none;}
+  #hud-objective .obj-prog{flex:none;}
+  #hud-objective.hud-objective-faded{opacity:0;visibility:hidden;pointer-events:none;}
+  #hud-weather{position:fixed;top:calc(56px + var(--safe-t));left:calc(8px + var(--safe-l));
+    max-width:min(205px,27vw);height:30px;padding:3px 9px 3px 4px;gap:5px;border-radius:999px;
+    font-size:11px;flex-wrap:nowrap;overflow:hidden;}
+  #hud-weather[data-state="clear"]{display:none !important;}
+  #hud-weather-icon{width:22px;height:22px;}
+  #hud-weather-icon .ic{width:14px;height:14px;}
+  .hud-weather-bar,#hud-weather-grip{display:none;}
+  #hud-weather-name{overflow:hidden;text-overflow:ellipsis;}
+  #hud-weather-brake{font-size:10px;padding:2px 7px;}
+  /* centre timer only when the mode needs it */
+  #hud-timer{top:calc(56px + var(--safe-t));height:32px;padding:3px 12px;font-size:17px;border-radius:999px;}
+  /* one compact speed/coins/score/distance strip */
+  #hud-speed{top:calc(6px + var(--safe-t));right:calc(8px + var(--safe-r));
+    min-width:0;max-width:48vw;height:44px;padding:4px 9px 6px;border-radius:14px;
+    display:flex;align-items:center;gap:8px;}
+  #hud-speed .val{font-size:25px;line-height:1;gap:5px;}
+  #speed-val{min-width:1.65em;}
+  #hud-speed .val small{font-size:9px;padding:2px 6px;letter-spacing:.04em;}
+  #hud-speed .coins{height:22px;margin:0;gap:4px;font-size:11px;}
+  .hud-stat{height:22px;padding:1px 6px;gap:3px;}
+  .hud-stat .ic{width:13px;height:13px;}
+  .hud-stat-lbl,#hud-speed .coins .lbl{display:none;}
+  body.cockpit-view #hud-speed{height:36px;padding:5px 8px;}
+  body.cockpit-view #hud-speed .val{display:none;}
+  /* buttons: camera + horn join pause; lights/mute live in pause;
+     drift becomes a compact pedal-side hold button */
+  #hud-btns{display:contents;}
+  #hud-btns .icon-btn{position:fixed;z-index:7;width:44px;height:44px;min-width:44px;min-height:44px;
+    padding:0;border-radius:13px;pointer-events:auto;}
+  #btn-camera{top:calc(6px + var(--safe-t));left:calc(58px + var(--safe-l));font-size:0;}
+  #btn-camera .ic{width:22px;height:22px;}
+  #btn-horn{top:calc(6px + var(--safe-t));left:calc(108px + var(--safe-l));font-size:0;}
+  #btn-horn .ic{width:22px;height:22px;}
+  #btn-horn span{display:none;}
+  #btn-lights,#btn-mute{display:none !important;}
+  #hud-btns #btn-drift{right:calc(196px + var(--safe-r));bottom:calc(104px + var(--safe-b));
+    width:54px;height:54px;min-width:54px;min-height:54px;border-radius:50%;
+    font-size:10px;font-weight:800;letter-spacing:.03em;}
+  /* status stack stays at the right edge, below the speed strip */
+  #hud-rightstack{top:calc(56px + var(--safe-t));right:calc(8px + var(--safe-r));gap:4px;}
+  #hud-combo-meter{width:112px;height:20px;}
+  #hud-combo-label{font-size:10.5px;line-height:20px;}
+  #hud-powerups{gap:4px;}
+  .pu-chip{font-size:11px;padding:3px 8px;}
+  .pu-chip .ic{width:14px;height:14px;}
+  /* nitro is a meter only; the NITRO pedal is the one touch control */
+  #hud-nitro{right:calc(10px + var(--safe-r));bottom:calc(104px + var(--safe-b));
+    width:132px;padding:6px 8px;border-radius:999px;}
+  #hud-nitro #btn-nitro,#hud-nitro .nitro-cd{display:none !important;}
+  #hud-nitro .nitro-bar{height:9px;margin:0;}
+  /* notifications: shallow top lane, never the road centre */
+  #hud-event{top:calc(54px + var(--safe-t));max-width:min(44vw,380px);padding:5px 12px;
+    font-size:12px;line-height:1.2;white-space:normal;text-align:center;border-radius:999px;}
+  #hud-event.weather-warning{top:calc(54px + var(--safe-t));max-width:min(44vw,380px);
+    padding:5px 13px;border-radius:16px;}
+  #hud-event .weather-banner-icon{width:28px;height:28px;margin:0 auto 2px;}
+  #hud-event .weather-banner-icon .ic{width:19px;height:19px;}
+  #hud-event .weather-banner-title{font-size:15px;line-height:1.15;}
+  #hud-event .weather-banner-tip{font-size:11px;line-height:1.25;margin-top:1px;}
+  #ach-toast{top:calc(104px + var(--safe-t));max-width:44vw;}
+  #ach-toast .toast-item:nth-child(n+2){display:none;}
+  .toast-item{font-size:12px;padding:6px 12px;max-width:44vw;}
+  #popup-layer{left:calc(14px + var(--safe-l));top:54%;transform:none;width:min(220px,28vw);
+    text-align:left;pointer-events:none;}
+  .popup{font-size:19px;line-height:1.15;margin:2px 0;}
+  .popup.small{font-size:15px;}
+  #sound-captions{bottom:calc(104px + var(--safe-b));max-width:42vw;padding:5px 11px;font-size:12px;}
+  #fps-counter{left:calc(8px + var(--safe-l));top:calc(92px + var(--safe-t));bottom:auto;
+    padding:3px 8px;font-size:11px;}
+  body.playing #sound-prompt{display:none !important;}
+  #tutorial{bottom:calc(104px + var(--safe-b));max-width:min(42vw,360px);gap:5px;}
+  .pip-bubble{font-size:13px;padding:7px 10px 7px 7px;border-radius:16px;}
+  .pip-bubble .pip-face svg{width:32px;height:32px;}
+  .tut-progress{font-size:11px;padding:3px 9px;}
+  #weather-tip{bottom:calc(104px + var(--safe-b));max-width:min(42vw,360px);
+    padding:7px 9px;font-size:12.5px;border-radius:16px;}
+  #weather-tip-icon{width:32px;height:32px;}
+  /* touch controls: corners only */
+  #wheel{width:118px;height:118px;left:calc(12px + var(--safe-l));bottom:calc(10px + var(--safe-b));}
+  #wheel .lbl{display:none;}
+  body.touch-s #wheel{width:104px;height:104px;}
+  body.touch-l #wheel{width:140px;height:140px;}
+  #steer-btns{left:calc(12px + var(--safe-l));bottom:calc(12px + var(--safe-b));gap:10px;}
+  #steer-btns button{width:72px;height:72px;min-width:44px;min-height:44px;}
+  body.touch-l #steer-btns button{width:84px;height:84px;}
+  #pedals{right:calc(12px + var(--safe-r));bottom:calc(10px + var(--safe-b));gap:10px;}
+  #gas{width:84px;height:84px;font-size:16px;}
+  #brake{width:64px;height:64px;font-size:13px;}
+  #nitro-touch{width:60px;height:60px;font-size:12.5px;}
+  body.touch-l #gas{width:96px;height:96px;}
+  body.touch-l #brake{width:72px;height:72px;}
+  body.touch-l #nitro-touch{width:66px;height:66px;}
+  .pedal{box-shadow:0 8px 20px rgba(0,0,0,.38),inset 0 2px 0 rgba(255,255,255,.4),inset 0 -8px 14px rgba(0,0,0,.26);}
+}
+@media (orientation:landscape) and (pointer:coarse) and (max-height:760px) and (max-width:760px){
+  #hud-objective{max-width:min(150px,23vw);font-size:10.5px;}
+  #hud-speed{max-width:52vw;gap:6px;padding-inline:7px;}
+  #hud-speed .val{font-size:23px;}
+  #hud-speed .coins{font-size:10.5px;gap:3px;}
+  .hud-stat{padding-inline:5px;}
+  #hud-event,#hud-event.weather-warning{max-width:40vw;}
+  #ach-toast,.toast-item{max-width:42vw;}
+  #hud-weather{max-width:24vw;}
+}
