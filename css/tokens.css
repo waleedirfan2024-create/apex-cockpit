@@ -1,0 +1,148 @@
+/* Apex Cockpit — design tokens (Phase 3, kids rebuild).
+   Moved out of index.html (the :root block that lived inline at lines 9-27)
+   and EXTENDED with the Phase 2 design-system tokens (docs/design.md §3).
+   There is ONE token system: this file. Values from design.md win where the
+   old inline block and the design doc disagreed (gold #ffc400, cyan #35d0ff,
+   panel rgba(16,22,40,.82), text #f4f6ff, red #ff5470); names the design doc
+   does not mention (--navy, --gold-d, --cyan-d, --muted, --border, …) are
+   kept as-is so existing rules keep working. */
+@font-face{
+  font-family:'Fredoka'; font-style:normal; font-weight:300 700; font-display:swap;
+  src:url('../assets/fonts/fredoka-latin.woff2') format('woff2');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face{
+  font-family:'Fredoka'; font-style:normal; font-weight:300 700; font-display:swap;
+  src:url('../assets/fonts/fredoka-latin-ext.woff2') format('woff2');
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face{
+  font-family:'Rubik'; font-style:normal; font-weight:300 700; font-display:swap;
+  src:url('../assets/fonts/rubik-latin.woff2') format('woff2');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face{
+  font-family:'Rubik'; font-style:normal; font-weight:300 700; font-display:swap;
+  src:url('../assets/fonts/rubik-latin-ext.woff2') format('woff2');
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+:root{
+  /* Colours — design.md §3 */
+  --bg-deep:#0b1020;
+  --navy:#0d1026;
+  --panel:rgba(16,22,40,.82); --panel-strong:rgba(13,16,38,.88); --panel-solid:#141b31;
+  --overlay-dim:rgba(10,8,28,.82);
+  --gold:#ffc400; --gold-d:#e09a00; --gold-soft:#ffd34d;
+  --cyan:#35d0ff; --cyan-d:#1ea8d8; --cyan-dim:rgba(53,208,255,.55);
+  --pink:#ff5d8f; --green:#3ddc84; --red:#ff5470;
+  --ink:#0d1026; --text:#f4f6ff; --text-dim:#aab3d0; --muted:#e8e4ff; --muted-dim:#ffd98a;
+  --border:rgba(255,255,255,.22); --border-strong:rgba(255,255,255,.35);
+  --success:#7dff9a; --danger:#ff5470; --danger-soft:#ffb3b3;
+  --focus:#ffd60a;
+  /* Type scale (fluid, design.md §3) */
+  --font-display:'Fredoka','Rubik',system-ui,sans-serif;
+  --font-body:'Rubik','Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;
+  --fs-display:clamp(28px,6vw,44px); --fs-h1:clamp(22px,4.5vw,32px);
+  --fs-h2:clamp(18px,3.5vw,24px); --fs-body:clamp(15px,2.5vw,18px); --fs-small:clamp(12px,2vw,14px);
+  /* Spacing scale */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-6:24px; --sp-8:32px;
+  /* Buttons (min touch target 48px) */
+  --btn-h:48px; --btn-h-primary:56px; --btn-pad:12px 24px; --btn-fs:17px; --btn-min-w:140px;
+  /* Radius + shadows */
+  --radius:14px; --radius-lg:18px; --radius-pill:999px;
+  --radius-btn:16px; --radius-btn-sm:12px;
+  --shadow:0 10px 26px rgba(0,0,0,.5); --shadow-btn:0 6px 0 rgba(0,0,0,.28),0 10px 26px rgba(0,0,0,.5);
+  --shadow-card:0 8px 24px rgba(0,0,0,.45); --shadow-cta:0 6px 0 rgba(0,0,0,.35);
+  --focus-ring:3px solid var(--focus);
+}
+
+/* ---------- v1.8 Phase 4: premium showroom tokens ----------
+   Set in the garage phase for Phase 5 (menus) to reuse verbatim:
+   dark cinematic glass surfaces, one controlled cyan accent + gold for
+   rewards/primary purchase actions, brighter secondary text for young
+   readers, larger radii, soft layered shadows, shared motion curves.
+   Old token names above keep working; these layer on top. */
+:root{
+  --surface-0:#070b1a;              /* deepest backdrop */
+  --surface-1:rgba(13,18,38,.78);   /* glass panel */
+  --surface-2:rgba(24,32,60,.72);   /* raised card inside a panel */
+  --surface-3:rgba(255,255,255,.07);/* inset row / track */
+  --glass-bg:linear-gradient(160deg,rgba(30,40,78,.82),rgba(10,14,32,.86) 55%,rgba(8,10,26,.9));
+  --glass-bg-soft:linear-gradient(160deg,rgba(28,38,74,.66),rgba(10,14,32,.72));
+  --glass-border:rgba(160,200,255,.28);
+  --glass-border-strong:rgba(190,220,255,.45);
+  --glass-highlight:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.03);
+  --accent:#35d0ff; --accent-ink:#06222e; --accent-glow:rgba(53,208,255,.45);
+  --reward:#ffc400; --reward-ink:#241a05; --reward-glow:rgba(255,196,0,.42);
+  --text-1:#f7f9ff; --text-2:#c6cfee; --text-3:#97a3c8;
+  --radius-xl:22px; --radius-card:16px;
+  --shadow-panel:0 24px 60px rgba(2,4,14,.62),0 4px 18px rgba(2,4,14,.5);
+  --shadow-card:0 10px 28px rgba(2,4,14,.45);
+  --shadow-glow-accent:0 0 0 1px var(--accent-glow),0 10px 30px rgba(53,208,255,.22);
+  --shadow-glow-reward:0 0 0 1px var(--reward-glow),0 12px 32px rgba(255,196,0,.24);
+  --stat-track:rgba(255,255,255,.13);
+  --stat-fill:linear-gradient(90deg,#2fb9ec,#35d0ff 45%,#ffb52e);
+  --stat-fill-next:rgba(255,213,77,.55);
+  --chip-bg:rgba(255,255,255,.07); --chip-border:rgba(255,255,255,.24);
+  --ease-out:cubic-bezier(.22,.9,.28,1); --ease-spring:cubic-bezier(.34,1.4,.4,1);
+  --dur-fast:.15s; --dur-med:.3s; --dur-slow:.55s;
+  --blur-glass:14px;
+}
+
+/* ---------- Phase 4 (kids rebuild, R-07/R-09) ---------- */
+/* Text-size setting: S/M/L scales the fluid type tokens (0.9 / 1.0 / 1.15).
+   Applied as a class on <body> by applySettings(); M is the default (no class). */
+body.text-s{--fs-display:clamp(25px,5.4vw,40px);--fs-h1:clamp(20px,4vw,29px);--fs-h2:clamp(16px,3.2vw,22px);--fs-body:clamp(14px,2.3vw,16px);--fs-small:clamp(11px,1.8vw,13px);}
+body.text-l{--fs-display:clamp(32px,6.9vw,51px);--fs-h1:clamp(25px,5.2vw,37px);--fs-h2:clamp(21px,4vw,28px);--fs-body:clamp(17px,2.9vw,21px);--fs-small:clamp(14px,2.3vw,16px);}
+/* Colour-blind mode: success/danger stop relying on green-vs-red hue
+   (blue vs orange, Okabe-Ito inspired). Status is always text + icon too
+   (mission/achievement rows carry words, never colour alone). */
+body.colorblind{--green:#0072b2;--success:#56b4e9;--red:#e69f00;--danger:#e69f00;--danger-soft:#f0c040;}
+/* HUD scale setting (R-07): S/M/L drives #hud sizing via --hud. */
+body.hud-s{--hud:0.85;} body.hud-m{--hud:1;} body.hud-l{--hud:1.18;}
+
+/* ---------- v1.8 Phase 5: menus & screens tokens ----------
+   Extends the Phase 4 showroom system (same glass, cyan=interactive,
+   gold=reward) to every menu screen. No second system: these name the
+   row/card/scrim/title values the menu layer reuses. */
+:root{
+  --scrim:radial-gradient(120% 90% at 50% 0%,rgba(38,52,110,.42),rgba(5,7,20,.78) 62%,rgba(3,4,14,.9));
+  --row-bg:linear-gradient(160deg,rgba(34,46,88,.55),rgba(14,20,46,.62));
+  --row-bg-hover:linear-gradient(160deg,rgba(44,60,112,.62),rgba(18,26,58,.66));
+  --row-border:rgba(160,200,255,.22);
+  --title-grad:linear-gradient(180deg,#ffffff,#c9dcff 72%,#9fc6ff);
+  --reward-grad:linear-gradient(180deg,#ffe066,#ffc400 55%,#f5a400);
+  --accent-grad:linear-gradient(180deg,#7fe6ff,#35d0ff 55%,#1ea8d8);
+  --success:#3ddc84; --success-soft:#7dff9a;
+  --danger-grad:linear-gradient(180deg,#ff8a8a,#e83a52);
+  --fs-panel-title:clamp(24px,3.4vw,34px);
+  --fs-card-title:16px; --fs-card-body:13.5px;
+  --blur-panel:10px;               /* panel glass only, never full-screen */
+  --shadow-lift:0 16px 36px rgba(2,4,14,.55),0 0 0 1px var(--accent-glow);
+  --focus-glow:0 0 0 4px rgba(255,214,10,.28),0 0 22px rgba(255,214,10,.35);
+  --panel-w:min(760px,94vw); --panel-w-wide:min(1120px,96vw);
+}
+
+/* ---------- v1.8 Phase 6: in-game HUD tokens ----------
+   Same dark cinematic glass as Phases 4-5, tuned for legibility at
+   speed over bright snow/desert and dark night scenes: HUD glass is
+   more opaque than menu glass, borders catch a cyan edge, and every
+   numeral is tabular. Cyan = interactive/info, gold = reward,
+   orange = nitro, red = brake/danger. */
+:root{
+  --hud-glass:linear-gradient(160deg,rgba(26,36,72,.88),rgba(9,13,32,.92) 58%,rgba(7,9,24,.94));
+  --hud-glass-soft:linear-gradient(160deg,rgba(24,34,68,.8),rgba(9,13,32,.86));
+  --hud-border:rgba(160,200,255,.34);
+  --hud-border-strong:rgba(190,220,255,.55);
+  --hud-shadow:0 10px 28px rgba(2,4,14,.5),0 2px 8px rgba(2,4,14,.45);
+  --hud-blur:8px;                    /* chip-sized only; off on Low */
+  --hud-radius:16px;
+  --hud-text-shadow:0 1px 3px rgba(0,0,0,.75),0 0 14px rgba(0,0,0,.35);
+  --nitro-grad:linear-gradient(180deg,#ffc65c,#ff8c1a 58%,#f26d00);
+  --nitro-ink:#2a1500;
+  --nitro-glow:rgba(255,140,40,.55);
+  --brake-grad:linear-gradient(180deg,rgba(255,110,110,.92),rgba(205,32,48,.94));
+  --gas-grad:linear-gradient(180deg,rgba(86,224,150,.92),rgba(18,150,78,.94));
+  --combo-grad:linear-gradient(90deg,#35d0ff,#b78cff 55%,#ff5d8f);
+  --speed-grad:linear-gradient(90deg,#35d0ff,#3ddc84 52%,#ffc400 82%,#ff8c42);
+}
