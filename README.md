@@ -1,4 +1,4 @@
-# Apex Cockpit — v1.9.1 (Web / Three.js)
+# Apex Cockpit — v1.9.2 (Web / Three.js)
 
 A 3D endless-driving game for kids aged ~8–14: race, collect coins,
 dodge traffic, use nitro and power-ups, unlock cars and maps, and keep
@@ -6,6 +6,17 @@ coming back for daily quests. **Offline-first, zero ads, zero in-app
 purchases, zero accounts, zero tracking.** Built with Three.js 0.160.0
 (WebGL2), plain JavaScript, no build step.
 
+**v1.9.2 (2026-12-13) answers Waleed's real-phone screenshot:** the
+phone-landscape HUD is now minimal (one compact speed/coins/score/
+distance strip, auto-hiding objective, tiny active-weather chip,
+notifications in a shallow top lane, lights/sound in Pause), the yellow
+STEER button is replaced by a realistic rotating steering wheel you
+drag around its rim, and Low graphics are rebalanced sharper (DPR cap
+1.4, DRS floor 0.85, ~30 fps target) while cheaper work (360 m draw cap,
+no grade pass/fill light, thinner particles) pays for the extra pixels.
+The sandstorm is untouched. See `docs/CHANGELOG.md` (v1.9.2 entry) and
+`docs/TEST_REPORT_v1.9.2.md`; real-phone smoothness/feel remains
+UNVERIFIED until Waleed retests.
 **v1.9.1 (2026-12-13) fixes two real-phone reports:** the distant
 ground could slice across the road on hill crests ("the ground comes
 in front" — now a profile-following ribbon that always stays below
@@ -69,17 +80,17 @@ untouched at `~/workspace/apex-cockpit/` (commit `3f80811`).
 
 | Action | Keyboard | Touch / gamepad |
 |---|---|---|
-| Steer | A / D or ← / → | Steering wheel (drag, lower-left) or ◀ ▶ buttons; tilt steering (optional, Settings → Calibrate); gamepad left stick / D-pad |
+| Steer | A / D or ← / → | Realistic steering wheel (drag around the rim, lower-left; springs back) or ◀ ▶ buttons; tilt steering (optional, Settings → Calibrate); gamepad left stick / D-pad |
 | Accelerate | W / ↑ | GAS pedal (hold, lower-right); gamepad RT |
 | Brake | S / ↓ | BRAKE pedal (hold, lower-right); gamepad LT |
 | Nitro | N | NITRO button; gamepad A |
 | Drift / handbrake | Shift (hold) | DRIFT button (hold); drift needs speed > 50 km/h + steering — the score banks at 50 pts = 1 coin, a crash loses the unbanked score |
-| Horn | H | HORN button |
-| Headlights | L | LIGHTS button |
+| Horn | H | Horn icon (top-left on phone) / HORN button |
+| Headlights | L | LIGHTS button; on phone, Pause → LIGHTS |
 | Pause | Esc / P | Pause button (top-left); gamepad Start |
 | Retry | R (after a crash) | DRIVE AGAIN button |
-| Mute | M | Speaker button |
-| Camera (chase / cockpit) | C | Camera button under the speedometer |
+| Mute | M | Speaker button; on phone, Pause → SOUND |
+| Camera (chase / cockpit) | C | Camera icon (top-left on phone) / camera button |
 | Menus | Tab / arrows move focus, Enter activates, Esc goes back | Tap |
 
 **Driving is landscape-only on phones.** Menus, garage, settings,
@@ -216,7 +227,7 @@ drive starts automatically when you rotate.
   the completion reward again — the reward is a first-time bonus only.
 - **PWA:** `manifest.webmanifest` (standalone, maskable icon,
   wide+narrow screenshots, Play/Garage shortcuts) + versioned service
-  worker (`sw.js`, cache `apex-cockpit-v1.9.1`, 68 precache entries,
+  worker (`sw.js`, cache `apex-cockpit-v1.9.2`, 68 precache entries,
   ~14.1 MiB) caching the whole game, so it installs (Android/desktop
   prompt, iOS Add-to-Home-Screen steps) and plays fully offline;
   updates show an "Update ready — RELOAD" toast instead of forcing a
@@ -399,7 +410,7 @@ setTutorialDone.
   ~14,177 lines — the render/gameplay/audio split is a documented
   follow-on, see `docs/architecture.md`)
 - `manifest.webmanifest` + `sw.js` — PWA manifest + versioned service
-  worker (cache `apex-cockpit-v1.9.1`)
+  worker (cache `apex-cockpit-v1.9.2`)
 - `css/tokens.css` + `css/main.css` — design tokens + stylesheet
 - `js/weather.js` — Weather Director (per-map whitelist, distance
   schedule, warning/ramp phases) · `js/hills.js` — seeded hill fields
@@ -424,14 +435,14 @@ setTutorialDone.
   v1.8.0; also the manifest wide screenshots) ·
   `assets/screenshots/hub-narrow.png` — manifest narrow screenshot
   (install-dialog art only, deliberately not precached)
-- `scripts/build-release-v2.sh` — builds the clean v1.9.1 release ZIP
+- `scripts/build-release-v2.sh` — builds the clean v1.9.2 release ZIP
   (`~/workspace/apex-cockpit-v2.zip`), excluding planning docs, tests
   and audit screenshots; `scripts/build-release.sh` is the older
   kids-build script (produces `~/workspace/apex-cockpit-kids.zip` —
   do not overwrite it)
 - `tests/` — browser regression harness (see Tests above)
-- `docs/` — `CHANGELOG.md` (v1.9.1 entry at top), `KNOWN_ISSUES.md`,
+- `docs/` — `CHANGELOG.md` (v1.9.2 entry at top), `KNOWN_ISSUES.md`,
   `PACKAGING.md` (install/offline/wrapping),
-  `TEST_REPORT_v1.9.1.md` (and the historical v1.9.0/v1.8.0/v1.7.0 reports)
+  `TEST_REPORT_v1.9.2.md` (and the historical v1.9.1/v1.9.0/v1.8.0/v1.7.0 reports)
   (acceptance checklist + evidence), final verification report
 - `vendor/` — Three.js 0.160.0 + the addons above

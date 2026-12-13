@@ -139,7 +139,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
     }
   } catch (e) { /* storage unavailable: leave the recovery screen up */ }
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, save.settings.graphics === 'low' ? 1.25 : save.settings.graphics === 'medium' ? 1.5 : save.settings.graphics === 'ultra' ? 2 : 1.75) * (save.settings.resScale || 1)); // v1.9.0 preset cap from frame one
+renderer.setPixelRatio(Math.min(devicePixelRatio, save.settings.graphics === 'low' ? 1.4 : save.settings.graphics === 'medium' ? 1.5 : save.settings.graphics === 'ultra' ? 2 : 1.75) * (save.settings.resScale || 1)); // v1.9.0 preset cap from frame one
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -170,8 +170,9 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // v1.8 Phase 1 colour grade (display-referred, after OutputPass tonemap +
 // sRGB): gentle per-map saturation/contrast/tint + vignette + 1-LSB dither.
-// One fullscreen quad on every preset (Low keeps the grade — softening the
-// Low visual cliff). Values per map in GRADE below, applied in setMap();
+// One fullscreen quad on Medium+ (v1.9.2: Low skips this pass and puts
+// the saved fill-rate into a sharper render resolution instead).
+// Values per map in GRADE below, applied in setMap();
 // night deepens the vignette slightly via applyWeatherVisuals().
 const gradePass = new ShaderPass({
   uniforms: {
@@ -3807,7 +3808,7 @@ function setRainVisuals(intensity) {
   rainGroup.visible = on;
   if (on) {
     rainMat.opacity = 0.5 * intensity;
-    const rq = effectiveQuality(); const rainCap = rq === 'low' ? 0.4 : rq === 'medium' ? 0.7 : 1; // high + ultra full rain
+    const rq = effectiveQuality(); const rainCap = rq === 'low' ? 0.3 : rq === 'medium' ? 0.7 : 1; // v1.9.2 Low cap; high + ultra full rain
     rainDrawn = Math.floor(RAIN_N * Math.min(1, intensity) * rainCap); // Task F particle cap
     rainGeo.setDrawRange(0, rainDrawn);
   }
@@ -5505,7 +5506,18 @@ function populateHighway(seg) {
 // fog as it clears, so there is never a visible pop). The blade glow
 // sprite additionally culls beyond 210 m (a soft halo that far away
 // is sub-pixel through the fog).
-function updateSegmentVisibility() {
+let _segVisZ = -1e9, _segVisFog = -1e9;
+function updateSegmentVisibility(force = false) {
+  // v1.9.2: this scanned every segment's clutter/scenery children every
+  // frame. Visibility only changes as segments scroll past the fog
+  // limit, so 4 m / 3 m-fog granularity is invisible and far cheaper.
+  // populateSegment() forces it (a recycled segment teleports). Keyed
+  // to a segment's z, not G.distance: populateSegment runs during boot
+  // before G exists.
+  const scrollZ = segments.length ? segments[0].position.z : 0;
+  if (!force && Math.abs(scrollZ - _segVisZ) < 4 &&
+      Math.abs(scene.fog.far - _segVisFog) < 3) return;
+  _segVisZ = scrollZ; _segVisFog = scene.fog.far;
   // v1.9.1: clutter follows the segment limit; hill maps get a
   // +60 m margin (nearest edge 40 m past 100% fog) because downhill
   // sight-lines silhouette the far piece against the sky. Before,
@@ -5559,7 +5571,7 @@ function populateSegment(seg, randomize) {
   else if (currentMap.id === 'highway') populateHighway(seg);
   else populateCity(seg);
   bendSegment(seg); // Task C: drape road/shoulders/curbs/patch over the hill
-  updateSegmentVisibility();
+  updateSegmentVisibility(true); // v1.9.2: recycled segment teleports — never throttle this
 }
 for (let i = 0; i < SEG_COUNT; i++) {
   const seg = makeSegment();
@@ -6291,7 +6303,7 @@ const TRAFFIC_FILES = ['sedan', 'taxi', 'van', 'suv', 'truck', 'police'];
 // main.js, css, Latin fonts) is already loaded by the time this module runs,
 // so it counts as done from the start; each GLB adds its real on-disk size
 // as the LoadingManager finishes it. Sizes are exact bytes (stat, 2026-11-30).
-const SHELL_BYTES = 670681 + 858246 + 216671 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-13, v1.9.1; update if main.js/css change)
+const SHELL_BYTES = 670681 + 865432 + 226168 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-13, v1.9.2; update if main.js/css change)
 const GLB_BYTES = {
   'assets/traffic/sedan.glb': 172216, 'assets/traffic/taxi.glb': 175608, 'assets/traffic/van.glb': 175664,
   'assets/traffic/suv.glb': 207572, 'assets/traffic/truck.glb': 176360, 'assets/traffic/police.glb': 195336,
@@ -7610,20 +7622,63 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 
 const input = { steer: 0, gas: false, brake: false, wheelActive: false, handbrake: false }; // Phase F: handbrake (touch DRIFT button)
+// v1.9.2: a real steering wheel, not a yellow button. The SVG rotor
+// (leather rim, stitching, metal spokes, hub) rotates with G.steer in
+// update(); dragging turns it by ANGLE around its centre, like holding
+// a rim — top dragged right steers right, bottom dragged right steers
+// left. Release springs back through the existing G.steer lerp.
 const wheelEl = document.getElementById('wheel');
-const hubEl = wheelEl.querySelector('.hub');
-let wheelStartX = 0, wheelStartSteer = 0;
+const wheelRotorEl = wheelEl.querySelector('.wheel-rotor');
+let wheelPointerId = null, wheelCentreX = 0, wheelCentreY = 0;
+let wheelStartAngle = 0, wheelStartX = 0, wheelStartSteer = 0, wheelAngular = true;
+function wheelAngle(e) { return Math.atan2(e.clientY - wheelCentreY, e.clientX - wheelCentreX); }
 wheelEl.addEventListener('pointerdown', e => {
-  input.wheelActive = true; wheelStartX = e.clientX; wheelStartSteer = input.steer;
+  e.preventDefault();
+  const r = wheelEl.getBoundingClientRect();
+  wheelCentreX = r.left + r.width / 2; wheelCentreY = r.top + r.height / 2;
+  wheelPointerId = e.pointerId;
+  wheelStartX = e.clientX;
+  wheelStartAngle = wheelAngle(e);
+  // Start from the wheel's CURRENT visual angle (G.steer), not a stale
+  // input value left over from the last release.
+  wheelStartSteer = G.steer;
+  input.steer = G.steer;
+  // A grab very near the hub has no reliable angle — fall back to the
+  // old horizontal drag for that touch.
+  wheelAngular = Math.hypot(e.clientX - wheelCentreX, e.clientY - wheelCentreY) > r.width * 0.16;
+  input.wheelActive = true;
   wheelEl.setPointerCapture(e.pointerId);
 });
 wheelEl.addEventListener('pointermove', e => {
-  if (!input.wheelActive) return;
-  input.steer = THREE.MathUtils.clamp(wheelStartSteer + (e.clientX - wheelStartX) / (55 / save.settings.sensitivity), -1, 1);
+  if (!input.wheelActive || e.pointerId !== wheelPointerId) return;
+  e.preventDefault();
+  if (wheelAngular) {
+    let d = wheelAngle(e) - wheelStartAngle;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    // Full lock = 135 degrees of rim travel, matching the rotor.
+    input.steer = THREE.MathUtils.clamp(
+      wheelStartSteer + d / (Math.PI * 0.75) * save.settings.sensitivity, -1, 1);
+  } else {
+    input.steer = THREE.MathUtils.clamp(
+      wheelStartSteer + (e.clientX - wheelStartX) / (55 / save.settings.sensitivity), -1, 1);
+  }
 });
-const wheelEnd = () => { input.wheelActive = false; };
+const wheelEnd = e => {
+  if (e && e.pointerId !== undefined && e.pointerId !== wheelPointerId) return;
+  input.wheelActive = false;
+  wheelPointerId = null;
+  input.steer = 0; // G.steer lerps home — the visible spring-back
+};
 wheelEl.addEventListener('pointerup', wheelEnd);
 wheelEl.addEventListener('pointercancel', wheelEnd);
+let _wheelShownSteer = null;
+function refreshSteeringWheel() {
+  if (_wheelShownSteer !== null && Math.abs(G.steer - _wheelShownSteer) < 0.0015) return;
+  _wheelShownSteer = G.steer;
+  if (wheelRotorEl) wheelRotorEl.style.transform = `rotate(${(G.steer * 135).toFixed(2)}deg)`;
+  wheelEl.setAttribute('aria-valuenow', String(Math.round(G.steer * 100)));
+}
 function bindPedal(id, prop) {
   const el = document.getElementById(id);
   const on = e => { e.preventDefault(); input[prop] = true; el.classList.add('on'); };
@@ -7656,6 +7711,7 @@ bindSteerBtn('steer-left', -1); bindSteerBtn('steer-right', 1);
 function clearHeldInput() {
   keys.clear();
   input.steer = 0; input.gas = false; input.brake = false; input.wheelActive = false;
+  wheelPointerId = null;
   steerBtnVal = 0;
 }
 addEventListener('blur', clearHeldInput);
@@ -8214,6 +8270,13 @@ function refreshWeatherChip(force = false) {
   }
   const brakeEarly = playing && !d.freeDrive &&
     (d.brakeFactor() < 0.9 || G.surface === 'ice' || G.surface === 'packedSnow');
+  // v1.9.2: phone HUD hides the non-essential "Clear skies / grip OK"
+  // chip entirely; active weather, clearing, ambient snow and any
+  // BRAKE EARLY state still show (css/main.css keys off data-state).
+  chip.dataset.state = brakeEarly ? 'brake'
+    : (def && d.phase !== 'cooldown') ? 'active'
+    : d.phase === 'cooldown' ? 'clearing'
+    : d.ambientType() === 'snowfall' ? 'ambient' : 'clear';
   const key = `${icon}|${name}|${Math.round(frac * 20)}|${gripText}|${brakeEarly}`;
   if (!force && key === _wxChipKey) return;
   _wxChipKey = key;
@@ -8233,7 +8296,8 @@ function applyWeatherVisuals(dt) {
   const night = 1 - todCurrent;
   // Fog: near/far/colour.
   const fogNear = def ? currentMap.fog.near + (def.fogNear - currentMap.fog.near) * inten : currentMap.fog.near;
-  const fogFar = def ? currentMap.fog.far + (def.fogFar - currentMap.fog.far) * inten : currentMap.fog.far;
+  const baseFogFar = effectiveFogFar(currentMap.fog.far); // v1.9.2 Low draw cap
+  const fogFar = def ? baseFogFar + (Math.min(def.fogFar, baseFogFar) - baseFogFar) * inten : baseFogFar;
   scene.fog.near = fogNear;
   scene.fog.far = Math.max(70, fogFar); // fairness floor, always
   _wxBaseCol.copy(todDay.fog).lerp(NIGHT_SKY.fog, night);
@@ -8244,7 +8308,9 @@ function applyWeatherVisuals(dt) {
   sun.intensity = todDay.sunI * (0.3 + 0.7 * todCurrent) * sunScale;
   hemi.intensity = todDay.hemiI * (0.35 + 0.65 * todCurrent) * (1 + (sunScale - 1) * 0.5);
   fill.intensity = (todDay.fill ?? 0.3) * (0.4 + 0.6 * todCurrent) * (1 + (sunScale - 1) * 0.5); // v1.8: fill follows day/night + weather
-  renderer.toneMappingExposure = todDay.exposure * (0.7 + 0.3 * todCurrent) * (1 + (sunScale - 1) * 0.25); // v1.8: night floor lifted a touch
+  // v1.9.2: Low skips the grade pass; +3% exposure replaces its lift.
+  renderer.toneMappingExposure = todDay.exposure * (0.7 + 0.3 * todCurrent) * (1 + (sunScale - 1) * 0.25) *
+    (effectiveQuality() === 'low' ? 1.03 : 1);
   // Sky colours + sun disc.
   const skyMix = inten * 0.55;
   skyMat.uniforms.top.value.copy(todDay.top).lerp(NIGHT_SKY.top, night);
@@ -8645,11 +8711,13 @@ function applyHeadlights() {
   const on = !!save.settings.headlights;
   ensureHeadSpot();
   headSpot.intensity = on ? 250 : 0;
+  headSpot.visible = on; // v1.9.2: an intensity-0 spotlight still costs a light slot
   for (const b of headlightBeams) b.visible = on && !cockpitShouldHide();
   // Task F cones: only with lights on, Medium/High, chase view.
   for (const c of headlightCones) c.visible = on && !cockpitShouldHide(); // v1.8: cones kept on Low (2 cheap additive planes)
   const chip = $('hud-lights'); if (chip) { chip.classList.toggle('hidden', !on); if (on) chip.textContent = t('hud.lightsOn'); }
   const btn = $('btn-lights'); if (btn) btn.classList.toggle('on', on);
+  const pb = $('btn-pause-lights'); if (pb) pb.textContent = on ? 'LIGHTS: ON' : 'LIGHTS: OFF';
   return on;
 }
 function toggleHeadlights() {
@@ -9649,11 +9717,16 @@ function warnWorldEvent(type) {
   eventActive = { type, t: def ? def.durationS : 12, warnT: 2.5, effectStarted: false,
     freeLane: worldFreeLane, banner: text.title + ' — ' + text.tip };
   const banner = $('hud-event');
-  if (banner && weatherDirector.phase !== 'warning') {
+  const bannerShown = !!(banner && weatherDirector.phase !== 'warning');
+  if (bannerShown) {
     banner.textContent = eventActive.banner;
     banner.classList.remove('hidden');
   }
-  showToast(eventActive.banner);
+  // v1.9.2: no duplicate toast under the same banner (it stacked two
+  // identical pills over the road on Waleed's phone). The caption below
+  // still carries the words for subtitles/screen-reader users; if a
+  // weather warning owns the banner, the toast is the notification.
+  if (!bannerShown) showToast(eventActive.banner);
   showCaption(eventActive.banner);
   worldSound(def && def.category === 'hazard' ? 'warning' : (def ? def.sound : 'sparkle'));
   if (def && def.category === 'hazard') vibrate([40, 30, 40]);
@@ -10096,6 +10169,8 @@ function refreshCameraButton() {
   b.innerHTML = cockpit ? `${ICON_EYE} ${t('hud.cameraCockpit')}` : `${ICON_CAMERA} ${t('hud.cameraChase')}`; // R-40: SVG, not emoji
   b.title = cockpit ? 'Camera: Cockpit (C)' : 'Camera: Chase (C)';
   b.style.borderColor = cockpit ? 'rgba(255,181,46,.9)' : '';
+  const pb = $('btn-pause-camera');
+  if (pb) pb.textContent = cockpit ? 'CAMERA: COCKPIT' : 'CAMERA: CHASE';
 }
 function setCameraMode(mode) {
   if (mode !== 'chase' && mode !== 'cockpit') return { ok: false, reason: 'Unknown camera mode.' };
@@ -10120,12 +10195,25 @@ const QUALITY_LEVELS = ['low', 'medium', 'high', 'ultra']; // v1.9.0 ladder
 // cartoon fallback. Ultra is the PC showcase (full DPR, 4x MSAA at
 // desktop DPR, wider shadow frustum, stronger bloom).
 const QUALITY_PROFILE = {
-  low:    { dprCap: 1.25, shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.35, mirror: 6 },
-  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.24, particles: 0.7,  mirror: 3 },
-  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.32, particles: 1,    mirror: 2 },
-  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.38, particles: 1,    mirror: 2 },
+  // v1.9.2 Low rebalance: DPR cap 1.25 -> 1.4 and a 360 m fog/draw cap,
+  // paid for by thinner particles, no fill light and no grade pass.
+  // Entry-phone default (75% resScale) starts at 1.05x CSS px instead
+  // of 0.9375x, and DRS can no longer crush it to ~0.66x (see dynSample).
+  low:    { dprCap: 1.4,  shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 6, fogFarCap: 360 },
+  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.24, particles: 0.7,  mirror: 3, fogFarCap: Infinity },
+  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.32, particles: 1,    mirror: 2, fogFarCap: Infinity },
+  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.38, particles: 1,    mirror: 2, fogFarCap: Infinity },
 };
 function qualityProfile(q) { return QUALITY_PROFILE[q] || QUALITY_PROFILE.high; }
+// v1.9.2: Low caps clear-weather fog far at 360 m (Desert/Snow/Highway
+// were 430-450 m). Segments beyond fog are already culled, so this is a
+// pure draw-distance saving; the far road strip, far ground and landmark
+// silhouettes still close the horizon, and weather fog (always nearer)
+// plus the 70 m fairness floor are untouched.
+function effectiveFogFar(far) {
+  const cap = qualityProfile(effectiveQuality()).fogFarCap;
+  return Math.min(far, cap || far);
+}
 function msaaSamples(q) {
   if (q === 'low') return 0;
   if (q === 'medium') return (DEVICE.coarsePointer && DEVICE.smallScreen) ? 0 : 2;
@@ -10159,20 +10247,30 @@ function dynSample(rawDt) {
   dynAvgMs = dynSumMs / dynFrames;
   dynSumMs = 0; dynFrames = 0; dynWindowMs = 0;
   if (now < dynCooldownUntil) return;
-  // v1.9.0 floor 0.7 (was 0.6): the phone default is already Low x 0.75
-  // resScale, so DRS must not collapse it below ~0.65 CSS px and turn
-  // the realistic art to mush — shed preset features instead (adaptive).
-  if (dynAvgMs > 22 && dynScale > 0.7) {
-    dynScale = Math.max(0.7, Math.round((dynScale - 0.1) * 100) / 100);
+  // v1.9.2: Low targets a stable ~30 fps instead of chasing 45 fps.
+  // The old 22 ms trigger fired on any 30 fps phone and, with the 0.7
+  // floor, crushed the entry-phone default to ~0.66x CSS px — Waleed's
+  // blocky car. Low now steps down only above 34 ms, recovers below
+  // 24 ms, and never goes under 0.85 (entry default floor ~0.89x CSS
+  // px). Medium+ keep the sharper 22/13 ms behaviour and 0.7 floor.
+  const lowQ = effectiveQuality() === 'low';
+  const dynDownMs = lowQ ? 34 : 22;
+  const dynUpMs = lowQ ? 24 : 13;
+  const dynFloor = lowQ ? 0.85 : 0.7;
+  if (dynScale < dynFloor) { // quality dropped to Low mid-drive
+    dynScale = dynFloor; dynCooldownUntil = now + 2500; applyGraphics(); return;
+  }
+  if (dynAvgMs > dynDownMs && dynScale > dynFloor) {
+    dynScale = Math.max(dynFloor, Math.round((dynScale - 0.05) * 100) / 100);
     dynGoodWindows = 0; dynCooldownUntil = now + 2500;
     applyGraphics();
-  } else if (dynAvgMs < 13 && dynScale < 1) {
+  } else if (dynAvgMs < dynUpMs && dynScale < 1) {
     if (++dynGoodWindows >= 4) { // sustained headroom only
       dynScale = Math.min(1, Math.round((dynScale + 0.05) * 100) / 100);
       dynGoodWindows = 0; dynCooldownUntil = now + 2500;
       applyGraphics();
     }
-  } else if (dynAvgMs >= 16) dynGoodWindows = 0;
+  } else if (dynAvgMs >= dynUpMs + 3) dynGoodWindows = 0;
 }
 // Task F frame-time ring for perfState() (avg/p95). Preallocated.
 const frameMsRing = new Float32Array(180);
@@ -10201,6 +10299,8 @@ function perfState() {
     mirrorInterval: (effectiveQuality() === 'ultra' || effectiveQuality() === 'high') ? 2 : effectiveQuality() === 'medium' ? 3 : 6,
     skidMarks: skidActiveCount(), headlightCones: headlightConesVisible(),
     sunGlow: sunGlow.visible, benchmark: benchState(),
+    fogFar: +scene.fog.far.toFixed(1), gradeEnabled: gradePass.enabled,
+    fillLight: fill.visible, headSpotVisible: !!(headSpot && headSpot.visible),
   };
 }
 // Task F first-launch weak-device check: on a FRESH profile only
@@ -10297,13 +10397,14 @@ function applyGraphics() {
   }
   if (!save.settings.adaptive) { adaptiveDrop = 0; dynScale = 1; }
   const q = effectiveQuality();
+  if (q === 'low' && dynScale < 0.85) dynScale = 0.85; // v1.9.2 DRS floor
   // Phase D: resolution scale multiplies the preset's pixel ratio (a real
   // render-resolution change, not a CSS scale — renderer + composer both).
   // Task F: DRS multiplies the user's scale (never replaces it); the
   // total is clamped so it can never go unreadably soft or above DPR 2.
   const scale = (save.settings.resScale || 1) * dynScale;
   const prof = qualityProfile(q);
-  // v1.9.0 DPR caps Low 1.25 / Medium 1.5 / High 1.75 / Ultra 2, times
+  // v1.9.2 DPR caps Low 1.4 / Medium 1.5 / High 1.75 / Ultra 2, times
   // resScale x DRS, floored at 0.6 so the phone default stays readable.
   const pr = Math.max(0.6, Math.min(2, Math.min(devicePixelRatio, prof.dprCap) * scale));
   renderer.setPixelRatio(pr);
@@ -10350,13 +10451,18 @@ function applyGraphics() {
   }
   bloom.enabled = q !== 'low' && save.settings.bloomOn !== false;
   bloom.strength = prof.bloom; // Medium .24 / High .32 / Ultra .38 (Low: pass disabled)
+  // v1.9.2 cheaper Low, sharper pixels: no colour-grade fullscreen pass
+  // and no fill directional light (sun + hemisphere + sky IBL remain, so
+  // the realistic look holds). The saved fill-rate funds DPR cap 1.4.
+  gradePass.enabled = q !== 'low';
+  fill.visible = q !== 'low';
   // v1.8 Low-cliff softening: Low keeps reduced versions of the cheap
   // atmosphere (sun glow, sky streak, skid ribbons, ambient particles at
   // 35%, headlight cones, colour grade, stronger contact blob) — only the
   // expensive shadow pass + bloom stay off.
   skyMat.uniforms.fx.value = q === 'low' ? 0.45 : 1;
   sunGlow.visible = true;
-  sunGlow.scale.setScalar(q === 'low' ? 150 : q === 'ultra' ? 230 : 215);
+  sunGlow.scale.setScalar(q === 'low' ? 115 : q === 'ultra' ? 230 : 215); // v1.9.2 less additive overdraw on Low
   if (skidMesh) skidMesh.visible = true;
   blobShadow.material.opacity = q === 'low' ? 0.9 : q === 'medium' ? 0.7 : q === 'ultra' ? 0.55 : 0.6;
   // v1.8 Phase 7: backdrop-blur follows the EFFECTIVE quality, not just
@@ -10368,13 +10474,14 @@ function applyGraphics() {
   rebuildFacadeAtlasIfNeeded();
   applyHeadlights(); // Task F: headlight cones follow quality too
   applyAmbientVisibility();
+  updateSegmentVisibility(true); // v1.9.2: Low fog cap changes culling now
 }
 // Phase D: one place decides ambient-particle visibility + density, so
 // the preset, the particles setting, map changes and weather events can
 // never disagree. 'off' always wins (even a forced sandstorm); 'low'
 // draws 40% of the points; the Low preset hides them for performance.
 // Task F: particle budget by quality (Medium draws 70% of ambient).
-function particleQualityFactor() { return qualityProfile(effectiveQuality()).particles; } // Low 35% / Medium 70% / High+Ultra 100%
+function particleQualityFactor() { return qualityProfile(effectiveQuality()).particles; } // v1.9.2 Low 22% / Medium 70% / High+Ultra 100%
 function applyAmbientVisibility(force = false) {
   const on = save.settings.particles !== 'off' && (force || !!currentMap.particles); // v1.8: Low shows reduced ambient instead of none
   setAmbientVisible(on);
@@ -10440,6 +10547,8 @@ function applySettings() {
   // after a toggle.
   const mb = $('btn-mute');
   if (mb) mb.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON; // R-40: SVG speaker
+  const pmb = $('btn-pause-mute');
+  if (pmb) pmb.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
   applyGraphics();
   refreshTouchControls();
   refreshCameraButton();
@@ -10514,7 +10623,7 @@ function refreshSettings() {
   if (pl) pl.textContent = t('settings.profileLine', { name: save.profile.name, level: save.level, coins: save.coins.toLocaleString() });
   updateFullscreenBtn();
   const ver = $('settings-version');
-  if (ver) ver.textContent = `Apex Cockpit v1.9.1 — save format v${SAVE_VERSION} · free, offline, no ads, no purchases, no accounts, no tracking.`;
+  if (ver) ver.textContent = `Apex Cockpit v1.9.2 — save format v${SAVE_VERSION} · free, offline, no ads, no purchases, no accounts, no tracking.`;
 }
 function updateFullscreenBtn() {
   const b = $('set-fullscreen');
@@ -10889,7 +10998,7 @@ function setMap(id, opts = {}) {
   skyMat.uniforms.bandAmt.value = SKY_ID.amt;
   cloudBase = SKY_ID.cloud;
   scene.fog.color.set(map.fog.color);
-  scene.fog.near = map.fog.near; scene.fog.far = map.fog.far;
+  scene.fog.near = map.fog.near; scene.fog.far = effectiveFogFar(map.fog.far); // v1.9.2
   SUN_DIR.set(...map.sun.dir).normalize();
   sun.color.set(map.sun.color); sun.intensity = map.sun.intensity;
   hemi.color.set(map.hemi.sky); hemi.groundColor.set(map.hemi.ground); hemi.intensity = map.hemi.intensity;
@@ -11062,6 +11171,8 @@ $('btn-maps-back').onclick = () => setState('menu');
 function setState(s) {
   const prev = G.state;
   G.state = s;
+  document.body.classList.toggle('playing', s === 'playing');
+  document.body.classList.toggle('paused', s === 'paused');
   show(hud, s === 'playing' || s === 'paused');
   show(touchEl, (s === 'playing' || s === 'paused') && IS_TOUCH);
   show(menuEl, s === 'menu');
@@ -12147,6 +12258,11 @@ $('btn-events-back').onclick = () => setState('menu');
 $('btn-shop-back').onclick = () => setState('menu');
 
 $('btn-camera').onclick = () => { if (G.state === 'playing' || G.state === 'paused') toggleCamera(); };
+// v1.9.2: secondary controls live in Pause on a phone (the driving HUD
+// keeps only pause/camera/horn/drift), but they are the same actions.
+$('btn-pause-camera').onclick = () => { if (G.state === 'playing' || G.state === 'paused') toggleCamera(); };
+$('btn-pause-lights').onclick = () => toggleHeadlights();
+$('btn-pause-mute').onclick = () => toggleMute();
 $('btn-weather-tip-close').onclick = () => hideWeatherTip(); // Task G first-time weather tip
 // Phase F: horn (H) + headlights (L) HUD buttons + the DRIFT touch
 // button (hold = handbrake, same as Shift on keyboard).
@@ -12346,22 +12462,19 @@ $('set-adaptive').onclick = () => {
 // Phase D: mute is a persisted setting (DEFAULT_SETTINGS.muted) — it now
 // has a row on the Settings screen too, not just the HUD button. Same
 // value, same persist path, same applyVolumes() via applySettings().
-$('set-mute').onclick = () => {
+function toggleMute() {
   muted = !muted;
   save.settings.muted = muted;
   persistSave(); applySettings(); refreshSettings();
-};
+  const mb = $('btn-mute');
+  if (mb) mb.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
+}
+$('set-mute').onclick = () => toggleMute();
 // UI click sound on every button (initialises audio on the first gesture).
 document.addEventListener('click', e => {
   if (e.target.closest('button')) { initAudio(); clickSound(); }
 });
-$('btn-mute').onclick = e => {
-  muted = !muted;
-  save.settings.muted = muted; // m9: persist the toggle
-  persistSave();
-  applyVolumes();
-  e.currentTarget.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON; // R-40: SVG speaker
-};
+$('btn-mute').onclick = () => toggleMute();
 // Task F distortion guard: vertical FOV adapts to aspect so no screen
 // shape stretches or crops the world. Ultrawide (>2.05) eases the
 // vertical FOV down (the horizontal field would otherwise fisheye at
@@ -12946,7 +13059,7 @@ function update(dt) {
   const roll = THREE.MathUtils.clamp(G.steer * 0.035, -0.04, 0.04);
   carBody.rotation.x += (pitch - carBody.rotation.x) * Math.min(1, dt * 5);
   carBody.rotation.z += (roll - carBody.rotation.z) * Math.min(1, dt * 5);
-  hubEl.style.transform = `translate(-50%,-50%) rotate(${G.steer * 140}deg)`;
+  refreshSteeringWheel(); // v1.9.2: real wheel rotor follows steering + springs back
   // --- sun follows the car (shadows stay under/behind it)
   sun.position.set(G.x + SUN_DIR.x * 170, G.roadY + SUN_DIR.y * 170, SUN_DIR.z * 170);
   sun.target.position.set(G.x, G.roadY, -32); // v1.8: shadow frustum centred ahead of the car
@@ -13151,6 +13264,16 @@ function update(dt) {
       hudHTML('hud-objective', 'obj', `Endless Drive — ${currentMap.name}<br><span class="obj-prog">${(G.distance / 1000).toFixed(1)} / 5.0 km</span>${objBarHTML()}`);
       objEl.classList.remove('hidden');
       timerEl.classList.add('hidden');
+    }
+    // v1.9.2: on a phone the objective card auto-hides once the run is
+    // under way (css/main.css .hud-objective-faded, phone landscape
+    // only — desktop keeps it). Mission/time-trial/checkpoint objectives
+    // carry live targets, so they stay as the compact strip.
+    const objFade = !['mission', 'timetrial', 'checkpoint'].includes(G.mode) &&
+      (G.runTime > 7 || G.distance > 250);
+    if (hudCache.objFade !== objFade) {
+      hudCache.objFade = objFade;
+      objEl.classList.toggle('hud-objective-faded', objFade);
     }
     const comboEl = $('hud-combo');
     if (hudCache.comboOp !== (G.combo > 1 ? 1 : 0)) { hudCache.comboOp = G.combo > 1 ? 1 : 0; comboEl.style.opacity = hudCache.comboOp; }

@@ -54,7 +54,7 @@
   <div id="hud-nitro"><button id="btn-nitro" aria-label="Nitro boost" data-i18n-aria="aria.nitro" data-i18n="hud.nitro">NITRO</button><div class="nitro-bar"><i id="nitro-fill"></i></div><div class="nitro-cd hidden" id="nitro-cd" data-i18n="hud.cooldown">COOLDOWN</div></div>
   <div id="hud-btns">
     <button class="icon-btn" id="btn-camera" title="Camera: Chase (C)" aria-label="Switch camera" data-i18n-aria="aria.camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> Chase</button>
-    <button class="icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn" data-i18n-aria="aria.horn" data-i18n="hud.horn">HORN</button>
+    <button class="icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn" data-i18n-aria="aria.horn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l7 5V5l-7 5H4z" fill="currentColor" stroke="none"/><path d="M17 9a4.2 4.2 0 0 1 0 6"/><path d="M19.5 6.5a8 8 0 0 1 0 11"/></svg><span data-i18n="hud.horn">HORN</span></button>
     <button class="icon-btn" id="btn-lights" title="Headlights (L)" aria-label="Toggle headlights" data-i18n-aria="aria.lights" data-i18n="hud.lights">LIGHTS</button>
     <button class="icon-btn" id="btn-drift" title="Hold to drift (Shift)" aria-label="Hold to drift" data-i18n-aria="aria.drift" data-i18n="hud.drift">DRIFT</button>
     <button class="icon-btn" id="btn-mute" title="Sound" aria-label="Mute or unmute sound" data-i18n-aria="aria.mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
@@ -79,7 +79,45 @@
 <!-- Touch controls -->
 <div id="touch" class="hidden">
   <div id="steer-btns" class="hidden"><button id="steer-left" title="Steer left" aria-label="Steer left" data-i18n-aria="aria.steerLeft"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5L7.5 12 15 19.5"/></svg></button><button id="steer-right" title="Steer right" aria-label="Steer right" data-i18n-aria="aria.steerRight"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5L16.5 12 9 19.5"/></svg></button></div>
-  <div id="wheel"><div class="hub"></div><div class="lbl" data-i18n="hud.steer">STEER</div></div>
+  <div id="wheel" role="slider" aria-label="Steering wheel" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+    <div class="wheel-column" aria-hidden="true"></div>
+    <svg class="wheel-rotor" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="wheelLeather" cx="35%" cy="28%" r="78%">
+          <stop offset="0%" stop-color="#4a4f5c"/><stop offset="34%" stop-color="#252a35"/>
+          <stop offset="72%" stop-color="#11151e"/><stop offset="100%" stop-color="#05070c"/>
+        </radialGradient>
+        <linearGradient id="wheelMetal" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#d7dde6"/><stop offset="28%" stop-color="#7d8796"/>
+          <stop offset="55%" stop-color="#303743"/><stop offset="78%" stop-color="#98a3b2"/>
+          <stop offset="100%" stop-color="#171c25"/>
+        </linearGradient>
+        <radialGradient id="wheelHub" cx="36%" cy="28%" r="80%">
+          <stop offset="0%" stop-color="#596273"/><stop offset="42%" stop-color="#252b37"/>
+          <stop offset="100%" stop-color="#090c12"/>
+        </radialGradient>
+      </defs>
+      <circle cx="100" cy="100" r="91" fill="#05070c"/>
+      <circle cx="100" cy="100" r="78" fill="none" stroke="url(#wheelLeather)" stroke-width="25"/>
+      <circle cx="100" cy="100" r="89" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="2"/>
+      <circle cx="100" cy="100" r="67" fill="none" stroke="rgba(0,0,0,.78)" stroke-width="3"/>
+      <circle cx="100" cy="100" r="78" fill="none" stroke="rgba(216,179,106,.62)" stroke-width="1.6" stroke-dasharray="3 5"/>
+      <path d="M35 58 A78 78 0 0 1 78 27" fill="none" stroke="rgba(255,255,255,.38)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M165 58 A78 78 0 0 0 122 27" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M96 8 L104 8 L103 25 L97 25 Z" fill="#d8dee8" stroke="#05070c" stroke-width="1.5"/>
+      <path d="M82 88 L31 76 Q24 88 27 103 L84 112 Z" fill="url(#wheelMetal)" stroke="#05070c" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M118 88 L169 76 Q176 88 173 103 L116 112 Z" fill="url(#wheelMetal)" stroke="#05070c" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M86 113 L114 113 L109 174 Q100 179 91 174 Z" fill="url(#wheelMetal)" stroke="#05070c" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M39 86 L78 94 M161 86 L122 94 M100 121 L100 166" stroke="rgba(255,255,255,.34)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="100" cy="100" r="36" fill="url(#wheelHub)" stroke="#05070c" stroke-width="4"/>
+      <circle cx="100" cy="100" r="27" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
+      <circle cx="100" cy="100" r="16" fill="#0b0f17" stroke="#c7d0dc" stroke-width="2.5"/>
+      <path d="M88 108 L100 90 L112 108 L104 108 L100 101 L96 108 Z" fill="#e8edf4"/>
+      <circle cx="78" cy="100" r="3" fill="#11161f" stroke="rgba(255,255,255,.35)"/>
+      <circle cx="122" cy="100" r="3" fill="#11161f" stroke="rgba(255,255,255,.35)"/>
+    </svg>
+    <div class="lbl" data-i18n="hud.steer">STEER</div>
+  </div>
   <div id="pedals">
     <div class="pedal" id="brake" data-i18n="hud.brake">BRAKE</div>
     <div class="pedal" id="gas" data-i18n="hud.gas">GAS</div>
@@ -464,7 +502,7 @@
       <div class="set-cat"><h3>CREDITS AND HELP</h3>
         <div class="set-note" id="settings-credits">Cars: &ldquo;Hot Hatchback&rdquo;, &ldquo;Sport Sedan&rdquo;, &ldquo;Luxury SUV&rdquo;, &ldquo;Mid-Engine Supercar&rdquo;, &ldquo;Grand Tourer&rdquo; by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 &mdash; recoloured. Traffic cars: Kenney Car Kit, CC0. Built with Three.js. Apex Cockpit is a free, offline game &mdash; no ads, no purchases, no accounts, no tracking. Stuck? Steer A/D, accelerate W, brake S, pause Esc, switch camera C.</div>
         <div class="set-note">How to play: steer with A / D or the arrow keys, accelerate with W, brake with S, nitro with N, switch camera with C, pause with Esc or P, restart a run with R. On a phone, drag the wheel or use the buttons, and hold GAS to drive. Change any key on the CONTROLS tab.</div>
-        <div class="set-note" id="settings-version">Apex Cockpit v1.9.1 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
+        <div class="set-note" id="settings-version">Apex Cockpit v1.9.2 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
       </div>
     </div>
         </div>
@@ -603,6 +641,11 @@
       <div><div class="k" data-i18n="result.time">TIME</div><div class="v" id="pause-time">0:00</div></div>
     </div>
         </div>
+    <div class="row pause-controls" aria-label="Driving controls">
+      <button class="btn ghost small" id="btn-pause-camera">CAMERA: CHASE</button>
+      <button class="btn ghost small" id="btn-pause-lights">LIGHTS: OFF</button>
+      <button class="btn ghost small" id="btn-pause-mute">SOUND: ON</button>
+    </div>
     <div class="row panel-foot">
       <button class="btn" id="btn-resume" data-i18n="result.resume">RESUME</button>
       <button class="btn ghost" id="btn-restart" data-i18n="result.restart">RESTART RUN</button>
