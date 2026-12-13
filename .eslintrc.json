@@ -1,0 +1,47 @@
+{
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "overrides": [
+    {
+      "files": [
+        "data/*.js",
+        "js/*.js"
+      ],
+      "rules": {
+        "no-unused-vars": [
+          "warn",
+          {
+            "args": "none"
+          }
+        ]
+      }
+    }
+  ],
+  "parserOptions": {
+    "ecmaVersion": 2022,
+    "sourceType": "module"
+  },
+  "rules": {
+    "eqeqeq": [
+      "warn",
+      "smart"
+    ],
+    "no-console": "off",
+    "no-duplicate-case": "error",
+    "no-empty": "warn",
+    "no-redeclare": "error",
+    "no-undef": "error",
+    "no-unreachable": "error",
+    "no-unused-vars": [
+      "warn",
+      {
+        "args": "none",
+        "caughtErrors": "none"
+      }
+    ],
+    "no-var": "warn",
+    "prefer-const": "warn"
+  }
+}

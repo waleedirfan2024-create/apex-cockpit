@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apex Cockpit — Sunset City</title>
+<link rel="icon" href="favicon.ico" sizes="48x48 32x32 16x16">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1020">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Apex Cockpit">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/main.css">
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- HUD (v1.8 Phase 6 layout): top-left info column (pause + map,
+     objective, weather, slope), top-centre checkpoint/timer, top-right
+     speed instrument + buttons + status stack, bottom-left steer,
+     bottom-right pedals + nitro. Grouping only — same ids/info. -->
+<div id="hud" class="hidden">
+  <div id="hud-topleft">
+    <div class="hud-tl-row">
+      <button class="icon-btn" id="btn-pause" title="Pause (Esc)" aria-label="Pause game" data-i18n-aria="aria.pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"/></svg></button>
+      <div id="hud-map" class="hud-chip">Sunset City</div>
+    </div>
+    <div id="hud-objective" class="hud-chip hidden"></div>
+    <div id="hud-weather" class="hud-chip hidden"><span id="hud-weather-icon" aria-hidden="true"></span><span id="hud-weather-name"></span><span class="hud-weather-bar"><i id="hud-weather-fill"></i></span><span id="hud-weather-grip"></span><span id="hud-weather-brake" class="hidden" data-i18n="hud.brakeEarly">BRAKE EARLY</span></div>
+    <div id="hud-hill" class="hud-chip hidden"></div>
+  </div>
+  <div id="hud-mission" class="hud-chip">Drive 5 km in one run</div>
+  <div id="hud-timer" class="hud-chip hidden">0:00.0</div>
+  <div id="hud-speed" class="hud-chip">
+    <div class="val"><span id="speed-val">0</span><small id="speed-unit">KM/H</small></div>
+    <div class="coins"><span class="hud-stat hud-stat-coins"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg><span id="coin-val">0</span><span class="hud-stat-lbl" data-i18n="common.coins">coins</span></span><span class="hud-stat"><span class="lbl" data-i18n="hud.score">SCORE</span><span id="score-val">0</span></span><span class="hud-stat hud-stat-dist"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20c5 0 3-6 7-8s5-2 7-6"/><circle cx="5" cy="20" r="1.8" fill="currentColor" stroke="none"/><path d="M19 2.5v6M19 2.5h-4.5L16 5.5 14.5 8.5H19" /></svg><span class="dim" id="dist-val">0 m</span></span></div>
+    <div class="speedbar" id="speed-bar"></div>
+  </div>
+  <div id="hud-combo">COMBO x2</div>
+  <div id="hud-rightstack">
+    <div id="hud-combo-meter"><i id="hud-combo-fill"></i><span id="hud-combo-label">COMBO x1</span></div>
+    <div id="hud-powerups"></div>
+    <div id="hud-drift" class="hud-chip hidden"></div>
+    <div id="hud-assist" class="hud-chip hidden"></div>
+    <div id="hud-lights" class="hud-chip hidden"></div>
+  </div>
+  <div id="hud-event" class="hidden" role="status" aria-live="polite"></div>
+  <div id="hud-nitro"><button id="btn-nitro" aria-label="Nitro boost" data-i18n-aria="aria.nitro" data-i18n="hud.nitro">NITRO</button><div class="nitro-bar"><i id="nitro-fill"></i></div><div class="nitro-cd hidden" id="nitro-cd" data-i18n="hud.cooldown">COOLDOWN</div></div>
+  <div id="hud-btns">
+    <button class="icon-btn" id="btn-camera" title="Camera: Chase (C)" aria-label="Switch camera" data-i18n-aria="aria.camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> Chase</button>
+    <button class="icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn" data-i18n-aria="aria.horn" data-i18n="hud.horn">HORN</button>
+    <button class="icon-btn" id="btn-lights" title="Headlights (L)" aria-label="Toggle headlights" data-i18n-aria="aria.lights" data-i18n="hud.lights">LIGHTS</button>
+    <button class="icon-btn" id="btn-drift" title="Hold to drift (Shift)" aria-label="Hold to drift" data-i18n-aria="aria.drift" data-i18n="hud.drift">DRIFT</button>
+    <button class="icon-btn" id="btn-mute" title="Sound" aria-label="Mute or unmute sound" data-i18n-aria="aria.mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  </div>
+  <div id="popup-layer"></div>
+  <!-- Phase D: subtitles for sound cues (Settings > Accessibility) — a
+       short caption for near-misses, power-ups, nitro and crashes. -->
+  <div id="sound-captions" class="hidden" role="status" aria-live="polite"></div>
+  <!-- Phase D: FPS counter (Settings > Graphics) — a small live readout. -->
+  <div id="fps-counter" class="hidden"><span id="fps-val">60</span> FPS</div>
+  <div id="tutorial" class="hidden"><div class="pip-bubble"><span class="pip-face" aria-hidden="true"><svg viewBox="0 0 64 64" width="44" height="44"><circle cx="32" cy="34" r="22" fill="#35d0ff"/><circle cx="32" cy="34" r="22" fill="none" stroke="#0b1020" stroke-width="3"/><circle cx="24" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><circle cx="40" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><path d="M24 42 Q32 48 40 42" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M14 18 L20 28 L10 26 Z" fill="#35d0ff"/><path d="M50 18 L44 28 L54 26 Z" fill="#35d0ff"/><path class="pip-arm" d="M52 40 Q60 34 58 24" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/></svg></span><span id="tutorial-text">Steer with A / D — give it a try!</span></div><div class="tut-progress" id="tutorial-progress">Step 1 of 6</div><button class="btn ghost small" id="btn-tutorial-skip">SKIP TUTORIAL</button></div>
+  <!-- v1.7.0 Task G: first-time weather tip — small non-blocking card,
+       auto-dismisses, close button is the only pointer target. -->
+  <div id="weather-tip" class="hidden" role="status" aria-live="polite">
+    <span id="weather-tip-pip" aria-hidden="true"></span>
+    <span id="weather-tip-icon" aria-hidden="true"></span>
+    <span id="weather-tip-text"></span>
+    <button id="btn-weather-tip-close" data-i18n="wx.tipDismiss">Got it!</button>
+  </div>
+</div>
+
+<!-- Touch controls -->
+<div id="touch" class="hidden">
+  <div id="steer-btns" class="hidden"><button id="steer-left" title="Steer left" aria-label="Steer left" data-i18n-aria="aria.steerLeft"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5L7.5 12 15 19.5"/></svg></button><button id="steer-right" title="Steer right" aria-label="Steer right" data-i18n-aria="aria.steerRight"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5L16.5 12 9 19.5"/></svg></button></div>
+  <div id="wheel"><div class="hub"></div><div class="lbl" data-i18n="hud.steer">STEER</div></div>
+  <div id="pedals">
+    <div class="pedal" id="brake" data-i18n="hud.brake">BRAKE</div>
+    <div class="pedal" id="gas" data-i18n="hud.gas">GAS</div>
+    <div class="pedal nitro-pedal" id="nitro-touch" data-i18n="hud.nitro">NITRO</div>
+  </div>
+</div>
+
+<div id="ach-toast"></div>
+
+<!-- R-41: muted-safe sound-on prompt — browsers need a gesture before any
+     audio plays. Shown at boot until the first tap/key; pointer-events none
+     so it never blocks the tap that dismisses it. -->
+<div id="sound-prompt" class="hidden" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg> <span data-i18n="sound.prompt">Tap anywhere for sound!</span></div>
+
+<!-- Rotate gate (R-05): driving is landscape-only. A portrait drive start
+     shows this; rotating to landscape auto-starts the drive; BACK returns
+     to the menu. No "play in portrait anyway" option exists by design. -->
+<div id="rotate" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Rotate your phone to drive">
+  <div class="panel rotate-panel">
+    <h2 data-i18n="rotate.title">TURN YOUR PHONE!</h2>
+    <svg class="rotate-phone" viewBox="0 0 64 96" width="72" height="108" aria-hidden="true"><rect x="6" y="4" width="52" height="88" rx="10" fill="none" stroke="#35d0ff" stroke-width="5"/><rect x="24" y="80" width="16" height="4" rx="2" fill="#35d0ff"/><circle cx="32" cy="48" r="12" fill="none" stroke="#ffc400" stroke-width="4"/></svg>
+    <p class="rotate-hint" data-i18n="rotate.hint">Turn your phone sideways to drive — it's way more fun!</p>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-rotate-back" data-i18n="common.back">&larr; BACK TO MENU</button></div>
+  </div>
+</div>
+
+<!-- Main menu — Phase B (V2 hub): full-screen 3D hub over the live scene.
+     TOP BAR: player chip (avatar/name/level/XP), coins + gems, bell, gear.
+     HOME: big PLAY + mode carousel, map + car cards, daily calendar,
+     Road Pass banner, quest strip, tips ticker. BOTTOM NAV: HOME, GARAGE,
+     EVENTS, MISSIONS, SHOP, PROFILE, SETTINGS. Every button does something
+     real; the old left-nav IDs are kept (btn-play, btn-modes, btn-maps,
+     btn-menu-*, btn-daily) so keyboard/a11y walks still reach every screen. -->
+<div id="menu" class="overlay hidden" role="dialog" aria-label="Main menu" data-i18n-aria="aria.mainMenu">
+  <div class="hub-topbar">
+    <div class="brand"><h1>APEX<br><em>COCKPIT</em></h1><div class="tag">SUNSET CITY &middot; ENDLESS DRIVE</div></div>
+    <button class="hub-player" id="btn-player-chip" aria-label="Open profile" data-i18n-aria="aria.profile">
+      <span class="hub-avatar" id="hub-avatar">🦊</span>
+      <span class="hub-player-info"><b id="hub-player-name">Ace</b><span id="hub-player-level">Level 1</span><span class="hub-xp"><i id="hub-xp-fill"></i></span></span>
+    </button>
+    <div class="hub-wallets">
+      <div class="balance"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <span id="menu-coins">0</span></div>
+      <div class="balance gems"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 5L12 20 3.5 9z" fill="#35d0ff" stroke="#1ea8d8" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5z" fill="none" stroke="#0b1020" stroke-width="1.2" stroke-linejoin="round"/></svg> <span id="menu-gems">0</span></div>
+      <button class="icon-btn hub-icon-btn" id="btn-notif" title="Notifications" aria-label="Notifications" data-i18n-aria="aria.notifications" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg><span class="nav-badge hidden" id="notif-badge">0</span></button>
+      <button class="icon-btn hub-icon-btn" id="btn-top-settings" title="Settings" aria-label="Settings" data-i18n-aria="aria.settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button>
+    </div>
+  </div>
+  <div id="notif-panel" class="hidden" role="dialog" aria-label="Notifications">
+    <div class="notif-head"><b data-i18n="hub.notifications">NOTIFICATIONS</b><button class="btn ghost small" id="btn-notif-close" aria-label="Close notifications" data-i18n-aria="aria.closeNotifications">&times;</button></div>
+    <div id="notif-list"></div>
+  </div>
+  <div class="hub-scroll" id="hub-scroll">
+    <section class="hub-hero">
+      <button class="btn menu-play" id="btn-play">&#9654; <span data-i18n="hub.play">PLAY</span> <span id="hub-play-mode">ENDLESS DRIVE</span></button>
+      <div class="mode-carousel" role="group" aria-label="Choose a game mode">
+        <button class="carousel-arrow" id="hub-mode-prev" aria-label="Previous mode" data-i18n-aria="aria.prevMode">&#8249;</button>
+        <button class="mode-card-hub" id="hub-mode-card" aria-label="Selected mode — open all modes" data-i18n-aria="aria.selectedMode">
+          <b id="hub-mode-name">Endless Drive</b>
+          <span id="hub-mode-desc">Dodge traffic, collect coins, chase your best distance.</span>
+          <span class="mode-tag" id="hub-mode-tag">ON YOUR SELECTED MAP</span>
+        </button>
+        <button class="carousel-arrow" id="hub-mode-next" aria-label="Next mode" data-i18n-aria="aria.nextMode">&#8250;</button>
+      </div>
+      <button class="btn ghost small" id="btn-modes" data-i18n="hub.allModes">ALL MODES</button>
+      <button class="btn gold small hidden" id="btn-install-hub" aria-label="Install Apex Cockpit on this device" data-i18n-aria="aria.install" data-i18n="hub.install">INSTALL APP — PLAY OFFLINE!</button>
+    </section>
+    <section class="hub-cards">
+      <div class="hub-card hub-map-card">
+        <img id="hub-map-img" loading="eager" decoding="async" alt="Selected map preview">
+        <div class="hub-card-body">
+          <b id="hub-map-name">Sunset City</b>
+          <span id="hub-map-meta">Best: 0 m</span>
+          <button class="btn ghost small" id="btn-maps" data-i18n="hub.changeMap">CHANGE MAP</button>
+        </div>
+      </div>
+      <div class="hub-card hub-car-card">
+        <img id="hub-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.png" alt="Selected car in the showroom" onerror="this.style.display='none'">
+        <div class="hub-card-body">
+          <b id="hub-car-name">Pocket Rocket</b>
+          <span id="hub-car-meta">Top speed 165 km/h &middot; 0&ndash;100 6.9 s</span>
+          <div class="hub-rating"><span id="hub-car-rating">PERFORMANCE 42 &middot; CLASS C</span><span id="hub-car-class" class="rarity rarity-common">STARTER CLASS</span><div class="prog"><i id="hub-car-rating-fill" style="width:42%"></i></div></div>
+          <div class="unlock-progress" id="hub-next-car"></div>
+          <div class="row" style="gap:8px;"><button class="btn small" id="btn-hub-garage" data-i18n="hub.garage">GARAGE</button><button class="btn ghost small" id="btn-menu-upgrades" data-i18n="hub.upgrades">UPGRADES</button></div>
+        </div>
+      </div>
+      <div class="hub-card hub-daily-card">
+        <b data-i18n="hub.dailyRewards">DAILY REWARDS</b>
+        <span id="hub-cal-streak">Day 1 &middot; claim every day — day 7 pays gems!</span>
+        <div id="hub-calendar" role="group" aria-label="7-day login calendar"></div>
+        <button class="btn gold small" id="btn-daily"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1"/><path d="M12 10v10M4 14h16"/><path d="M12 10s-4.5.3-4.5-2.3C7.5 5.4 10.5 5 12 10zm0 0s4.5.3 4.5-2.3C16.5 5.4 13.5 5 12 10z"/></svg> CLAIM +100</button>
+      </div>
+      <div class="hub-card hub-pass-card">
+        <b data-i18n="hub.roadPass">ROAD PASS</b>
+        <span id="hub-pass-text">Tier 0 / 30 &middot; 0 XP</span>
+        <div class="prog"><i id="hub-pass-fill" style="width:0%"></i></div>
+        <button class="btn gold small" id="btn-menu-roadpass" data-i18n="hub.roadPass">ROAD PASS</button>
+      </div>
+      <div class="hub-card hub-quest-card">
+        <b data-i18n="hub.dailyQuests">DAILY QUESTS</b>
+        <div id="hub-quest-list"></div>
+        <button class="btn ghost small" id="btn-menu-quests" data-i18n="hub.allQuests">ALL QUESTS</button>
+      </div>
+      <div class="hub-card hub-links-card">
+        <b data-i18n="hub.yourStuff">YOUR STUFF</b>
+        <div class="row" style="gap:8px;"><button class="btn ghost small" id="btn-menu-ach" data-i18n="hub.achievements">ACHIEVEMENTS</button><button class="btn ghost small" id="btn-menu-collection" data-i18n="hub.collection">COLLECTION</button></div>
+        <span id="hub-links-meta" style="font-size:12px;color:#aab3d0;"></span>
+      </div>
+    </section>
+    <div class="hub-tips"><span class="pip-face" id="hub-pip" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><circle cx="32" cy="34" r="22" fill="#35d0ff"/><circle cx="32" cy="34" r="22" fill="none" stroke="#0b1020" stroke-width="3"/><circle cx="24" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><circle cx="40" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><path d="M24 42 Q32 48 40 42" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M14 18 L20 28 L10 26 Z" fill="#35d0ff"/><path d="M50 18 L44 28 L54 26 Z" fill="#35d0ff"/><path class="pip-arm" d="M52 40 Q60 34 58 24" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/></svg></span><span id="hub-tip-label">TIP</span><span id="hub-tip-text">Hold W to accelerate — the car only moves when you do!</span></div>
+    <div class="credits">Cars by vinish.dev (CC BY 4.0) &middot; Traffic: Kenney Car Kit (CC0) &middot; Three.js &mdash; full credits in Settings</div>
+  </div>
+  <nav class="hub-nav" aria-label="Main menu">
+    <button class="hub-nav-btn active" id="btn-nav-home" aria-label="Home" data-i18n-aria="nav.home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11L12 3.5 20.5 11v8.5a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19.5z"/></svg><span data-i18n="nav.home">HOME</span></button>
+    <button class="hub-nav-btn" id="btn-menu-cars" aria-label="Garage" data-i18n-aria="nav.garage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg><span data-i18n="nav.garage">GARAGE</span></button>
+    <button class="hub-nav-btn" id="btn-nav-events" aria-label="Events" data-i18n-aria="nav.events"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg><span data-i18n="nav.events">EVENTS</span><span class="nav-badge hidden" id="badge-nav-events">0</span></button>
+    <button class="hub-nav-btn" id="btn-menu-missions" aria-label="Missions" data-i18n-aria="nav.missions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M10 17h4"/></svg><span data-i18n="nav.missions">MISSIONS</span><span class="nav-badge hidden" id="badge-nav-missions">0</span></button>
+    <button class="hub-nav-btn" id="btn-nav-shop" aria-label="Shop" data-i18n-aria="nav.shop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg><span data-i18n="nav.shop">SHOP</span><span class="nav-badge hidden" id="badge-nav-shop">0</span></button>
+    <button class="hub-nav-btn" id="btn-menu-profile" aria-label="Profile" data-i18n-aria="nav.profile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg><span data-i18n="nav.profile">PROFILE</span></button>
+    <button class="hub-nav-btn" id="btn-menu-settings" aria-label="Settings" data-i18n-aria="nav.settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span data-i18n="nav.settings">SETTINGS</span></button>
+  </nav>
+  <div class="hub-flare" aria-hidden="true"></div>
+</div>
+
+<!-- Garage -->
+<div id="garage" class="overlay hidden" role="dialog" aria-label="Garage">
+  <div class="topbar">
+    <div class="brand"><h1 style="font-size:34px;" data-i18n="garage.title">GARAGE</h1><div class="tag" data-i18n="garage.tag">3D SHOWROOM · DRAG TO ROTATE</div></div>
+    <div style="display:flex;gap:10px;align-items:flex-start;">
+      <div class="balance"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <span id="garage-coins">0</span></div>
+      <button class="btn ghost" id="btn-garage-back" data-i18n="garage.menu">&larr; MENU</button>
+    </div>
+  </div>
+  <div class="g-panel">
+    <div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="cars"></div>
+    <div class="g-head"><div class="name" id="garage-car-name">Pocket Rocket</div><span id="garage-car-class" class="rarity rarity-common">STARTER CLASS</span><button class="btn ghost small" id="btn-garage-stats" aria-expanded="false" aria-controls="garage-stats" data-i18n="garage.stats">STATS ▾</button></div>
+    <div class="model" id="garage-car-model">Retro City Car</div>
+    <div class="g-rating" id="garage-rating"></div>
+    <div class="desc" id="garage-car-desc"></div>
+    <div id="garage-stats"></div>
+    <div class="status" id="garage-status">SELECTED</div>
+    <div class="garage-unlock-bar hidden" id="garage-unlock-bar"></div>
+    <div class="unlock-progress" id="garage-next-car"></div>
+    <div class="g-actions">
+      <button class="btn gold" id="btn-garage-buy" data-i18n="garage.buy">BUY</button>
+      <button class="btn" id="btn-garage-select" data-i18n="garage.select">SELECT THIS CAR</button>
+    </div>
+    <button class="btn gold" id="btn-garage-play" data-i18n="garage.drive">&#9654; DRIVE THIS CAR</button>
+    <div id="garage-msg"></div>
+  </div>
+  <div id="garage-lock-badge" class="hidden" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="garage-lock-badge-text">LOCKED</span></div>
+  <button class="arrow-btn" id="garage-prev" title="Previous car" aria-label="Previous car" data-i18n-aria="aria.prevCar">&#8249;</button>
+  <button class="arrow-btn" id="garage-next" title="Next car" aria-label="Next car" data-i18n-aria="aria.nextCar">&#8250;</button>
+  <div id="garage-rotate"><button id="garage-rot-l" title="Rotate car left" aria-label="Rotate car left" data-i18n-aria="aria.rotateLeft">&#10226;</button><button id="garage-rot-r" title="Rotate car right" aria-label="Rotate car right" data-i18n-aria="aria.rotateRight">&#10227;</button></div>
+  <div id="garage-thumbs">
+    <button class="thumb" data-car="pocket_rocket"><img src="assets/cars/thumbs/pocket_rocket.png" loading="eager" decoding="async" alt="Pocket Rocket in the showroom" onerror="this.style.display='none'"><b>Pocket Rocket</b><span>FREE</span></button>
+    <button class="thumb" data-car="metro_cruiser"><img src="assets/cars/thumbs/metro_cruiser.png" loading="eager" decoding="async" alt="Metro Cruiser in the showroom" onerror="this.style.display='none'"><b>Metro Cruiser</b><span>FREE at 2,500 earned</span></button>
+    <button class="thumb" data-car="trail_titan"><img src="assets/cars/thumbs/trail_titan.png" loading="eager" decoding="async" alt="Trail Titan in the showroom" onerror="this.style.display='none'"><b>Trail Titan</b><span>FREE at 6,000 earned</span></button>
+    <button class="thumb" data-car="solar_fang"><img src="assets/cars/thumbs/solar_fang.png" loading="eager" decoding="async" alt="Solar Fang in the showroom" onerror="this.style.display='none'"><b>Solar Fang</b><span>FREE at 12,000 earned</span></button>
+    <button class="thumb" data-car="storm"><img src="assets/cars/thumbs/storm.png" loading="eager" decoding="async" alt="Apex Storm in the showroom" onerror="this.style.display='none'"><b>Apex Storm</b><span>FREE at 25,000 earned</span></button>
+  </div>
+</div>
+
+<!-- v1.8 Phase 4: showroom loading card — shown while a car GLB loads so
+     the turntable is never an empty void (silhouette thumb + shimmer). -->
+<div id="garage-loading" class="hidden" role="status" aria-live="polite">
+  <img id="garage-loading-img" alt="" decoding="async">
+  <div class="garage-loading-name" id="garage-loading-name">Loading…</div>
+  <div class="garage-loading-bar"><i></i></div>
+</div>
+
+<!-- Map select — Redesign Phase C: large hero preview of the selected
+     environment + a compact map list. Picking a row changes the hero;
+     DRIVE THIS MAP loads it. Previews are real rendered frames. -->
+<div id="mapselect" class="overlay dim hidden" role="dialog" aria-label="Choose a map" data-i18n-aria="aria.chooseMap">
+  <div class="panel map-panel">
+    <div class="panel-body">
+    <h2 data-i18n="maps.title">CHOOSE YOUR MAP</h2>
+    <div class="sub" style="text-align:center;" data-i18n="maps.sub">All five maps are unlocked — pick one and drive. Best distance is saved per map.</div>
+    <div class="map-layout">
+      <div class="map-hero">
+        <img id="map-hero-img" loading="lazy" decoding="async" src="assets/previews/city.png" alt="Selected map preview">
+        <div class="map-hero-shade"></div>
+        <div class="map-hero-badge" id="map-hero-badge">&#10003; SELECTED</div>
+        <div class="map-hero-info">
+          <div class="map-hero-kicker" id="map-hero-kicker">SUNSET CITY</div>
+          <div class="map-hero-name" id="map-hero-name">Sunset City</div>
+          <div class="map-hero-desc" id="map-hero-desc"></div>
+          <div class="map-hero-chips" id="map-hero-chips"></div>
+          <div class="map-hero-stats" id="map-hero-stats"></div>
+        </div>
+      </div>
+      <div id="map-grid" class="map-list" role="listbox" aria-label="Choose a map" data-i18n-aria="aria.chooseMap"></div>
+    </div>
+        </div>
+    <div class="row panel-foot" style="margin-top:18px;">
+      <button class="btn ghost" id="btn-maps-back" data-i18n="common.back">&larr; BACK TO MENU</button>
+      <button class="btn gold" id="btn-maps-play" data-i18n="maps.drive">&#9654; DRIVE THIS MAP</button>
+    </div>
+  </div>
+</div>
+
+<!-- Upgrades — Redesign Phase D: tuning interface. LEFT: the selected car
+     (real showroom thumb) + wallet + live stat bars + tuning summary.
+     RIGHT: the 6 upgrade tracks with real current → next-level previews.
+     All IDs kept: btn-upg-prev/next, upg-car-name/status, upgrades-coins,
+     upg-bars, upgrades-list, upgrades-msg, btn-upgrades-back. -->
+<div id="upgrades" class="overlay dim hidden" role="dialog" aria-label="Upgrades">
+  <div class="panel">
+    <div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="performance"></div>
+    <h2 id="upgrades-title">UPGRADES</h2>
+    <div class="panel-body">
+    <div class="upg-head">
+      <button class="btn ghost small" id="btn-upg-prev" title="Previous car" aria-label="Previous car">&lsaquo;</button>
+      <div class="upg-car">
+        <div id="upg-car-name" style="font-size:19px;font-weight:800;"></div>
+        <div id="upg-car-status" style="font-size:12px;font-weight:700;"></div>
+      </div>
+      <button class="btn ghost small" id="btn-upg-next" title="Next car" aria-label="Next car">&rsaquo;</button>
+    </div>
+    <div class="upg-layout">
+      <div class="upg-side">
+        <img id="upg-car-img" loading="eager" decoding="async" src="assets/cars/thumbs/pocket_rocket.png" alt="Selected car in the showroom" onerror="this.style.display='none'">
+        <div class="upg-wallet"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <b><span id="upgrades-coins">0</span> coins</b></div>
+        <div id="upg-bars"></div>
+        <div class="upg-summary" id="upg-summary"></div>
+      </div>
+      <div class="upg-tracks">
+        <h3>TUNING &middot; 6 TRACKS &times; 5 LEVELS</h3>
+        <div id="upgrades-list"></div>
+        <div id="upgrades-msg"></div>
+      </div>
+    </div>
+        </div>
+    <div class="row panel-foot" style="margin-top:8px;">
+      <button class="btn gold" id="btn-upg-buyall">BUY ALL NEXT LEVELS</button>
+      <button class="btn ghost" id="btn-upgrades-back">&larr; BACK TO GARAGE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings 2.0 — Redesign Phase D: seven tabs (GRAPHICS / AUDIO /
+     CONTROLS / GAMEPLAY / ACCESSIBILITY / PROFILE AND DATA / CREDITS AND
+     HELP). Every setting from the old four-category screen is kept with
+     its ID (set-master/engine/music/sfx, set-graphics, set-camera,
+     set-weather, set-sens, set-controls, set-motion, set-fullscreen,
+     btn-settings-reset, btn-settings-back, set-mute, set-piptips, …) so
+     existing tests keep working; new controls get new IDs. Only the
+     active tab page is shown; the panel body scrolls. -->
+<div id="settings" class="overlay dim hidden" role="dialog" aria-label="Settings">
+  <div class="panel settings-panel">
+    <div class="panel-body">
+    <h2 style="text-align:center;" data-i18n="settings.title">SETTINGS</h2>
+    <div class="sub" style="text-align:center;" data-i18n="settings.sub">Every setting applies immediately and is saved.</div>
+    <div class="set-row set-language-row"><label data-i18n="settings.language">Language</label><div class="seg" id="set-language"><button data-v="en">English</button><button data-v="ur">اردو</button></div></div>
+    <div class="set-tabs" role="tablist" aria-label="Settings sections">
+      <button class="set-tab active" data-stab="graphics" role="tab" aria-selected="true" data-i18n="settings.tab.graphics">GRAPHICS</button>
+      <button class="set-tab" data-stab="audio" role="tab" aria-selected="false" data-i18n="settings.tab.audio">AUDIO</button>
+      <button class="set-tab" data-stab="controls" role="tab" aria-selected="false" data-i18n="settings.tab.controls">CONTROLS</button>
+      <button class="set-tab" data-stab="gameplay" role="tab" aria-selected="false" data-i18n="settings.tab.gameplay">GAMEPLAY</button>
+      <button class="set-tab" data-stab="accessibility" role="tab" aria-selected="false" data-i18n="settings.tab.accessibility">ACCESSIBILITY</button>
+      <button class="set-tab" data-stab="profile" role="tab" aria-selected="false" data-i18n="settings.tab.profile">PROFILE &amp; DATA</button>
+      <button class="set-tab" data-stab="help" role="tab" aria-selected="false" data-i18n="settings.tab.help">CREDITS &amp; HELP</button>
+    </div>
+
+    <div class="set-tabpage" data-stabpage="graphics">
+      <div class="set-cat"><h3 data-i18n="settings.tab.graphics">GRAPHICS</h3>
+        <div class="set-row"><label data-i18n="settings.graphicsPreset">Graphics preset</label><div class="seg" id="set-graphics"><button data-v="low" data-i18n="settings.low">LOW</button><button data-v="medium" data-i18n="settings.medium">MEDIUM</button><button data-v="high" data-i18n="settings.high">HIGH</button></div></div>
+        <div class="set-note" id="set-graphics-note"></div>
+        <div class="set-row"><label data-i18n="settings.resScale">Resolution scale</label><div class="seg" id="set-resscale"><button data-v="1">100%</button><button data-v="0.75">75%</button><button data-v="0.5">50%</button></div></div>
+        <div class="set-note">Lowering the render resolution is the fastest way to smooth play on a slow phone — the menus stay sharp.</div>
+        <div class="set-row"><label data-i18n="settings.shadows">Shadows</label><button class="btn ghost small" id="set-shadows">ON</button></div>
+        <div class="set-row"><label data-i18n="settings.bloom">Bloom (glow)</label><button class="btn ghost small" id="set-bloom">ON</button></div>
+        <div class="set-row"><label data-i18n="settings.particles">Particles (dust / snow / leaves)</label><div class="seg" id="set-particles"><button data-v="high" data-i18n="settings.high">HIGH</button><button data-v="low" data-i18n="settings.low">LOW</button><button data-v="off" data-i18n="common.off">OFF</button></div></div>
+        <div class="set-row"><label data-i18n="settings.fpsCap">Frame rate cap</label><div class="seg" id="set-fpscap"><button data-v="unlimited" data-i18n="settings.unlimited">UNLIMITED</button><button data-v="60">60</button><button data-v="30">30</button></div></div>
+        <div class="set-row"><label data-i18n="settings.fpsCounter">Show FPS counter</label><button class="btn ghost small" id="set-fpscounter">OFF</button></div>
+        <div class="set-row"><label>Live frame rate</label><span id="set-fps-live" style="font-weight:800">— FPS</span></div>
+        <div class="set-row"><label data-i18n="settings.autoGraphics">Auto graphics (lowers quality if slow)</label><button class="btn ghost small" id="set-adaptive">ON</button></div>
+        <div class="set-note" data-i18n="settings.autoNote">Auto graphics first lowers the render resolution a little, then steps the preset down if frames are still slow. Your chosen preset is never changed or saved over.</div>
+        <div class="set-row"><label data-i18n="settings.fullscreen">Fullscreen</label><button class="btn ghost small" id="set-fullscreen">ENTER FULLSCREEN</button></div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="audio">
+      <div class="set-cat"><h3 data-i18n="settings.tab.audio">AUDIO</h3>
+        <div class="set-row"><label data-i18n="settings.master">Master volume</label><input type="range" id="set-master" min="0" max="100" value="70"><span id="set-master-val">70%</span></div>
+        <div class="set-row"><label data-i18n="settings.engine">Engine volume</label><input type="range" id="set-engine" min="0" max="100" value="80"><span id="set-engine-val">80%</span></div>
+        <div class="set-row"><label data-i18n="settings.music">Music volume</label><input type="range" id="set-music" min="0" max="100" value="50"><span id="set-music-val">50%</span></div>
+        <div class="set-row"><label>Ambience volume (wind, city hum, birds)</label><input type="range" id="set-ambience" min="0" max="100" value="80"><span id="set-ambience-val">80%</span></div>
+        <div class="set-row"><label data-i18n="settings.sfx">Sound effects volume</label><input type="range" id="set-sfx" min="0" max="100" value="80"><span id="set-sfx-val">80%</span></div>
+        <div class="set-row"><label>Interface sounds (button clicks)</label><input type="range" id="set-ui" min="0" max="100" value="80"><span id="set-ui-val">80%</span></div>
+        <div class="set-row"><label data-i18n="settings.muteAll">Sound (mute all)</label><button class="btn ghost small" id="set-mute">SOUND ON</button></div>
+        <div class="set-row"><label>Music muted</label><button class="btn ghost small" id="set-musicmuted">OFF</button></div>
+        <div class="set-note">Music muted silences the music only — engine, effects and ambience keep playing.</div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="controls">
+      <div class="set-cat"><h3>KEYBOARD</h3>
+        <div class="set-note">Tap a key, then press the new key. If the key is already used, the two actions swap. Escape, Space and Enter are always reserved and cannot be bound.</div>
+        <div class="set-row"><label>Accelerate</label><button class="btn ghost small keybind" data-action="gas" id="keybind-gas">W</button></div>
+        <div class="set-row"><label>Brake</label><button class="btn ghost small keybind" data-action="brake" id="keybind-brake">S</button></div>
+        <div class="set-row"><label>Steer left</label><button class="btn ghost small keybind" data-action="left" id="keybind-left">A</button></div>
+        <div class="set-row"><label>Steer right</label><button class="btn ghost small keybind" data-action="right" id="keybind-right">D</button></div>
+        <div class="set-row"><label>Nitro</label><button class="btn ghost small keybind" data-action="nitro" id="keybind-nitro">N</button></div>
+        <div class="set-row"><label>Switch camera</label><button class="btn ghost small keybind" data-action="camera" id="keybind-camera">C</button></div>
+        <div class="set-row"><label>Pause</label><button class="btn ghost small keybind" data-action="pause" id="keybind-pause">P</button></div>
+        <div class="set-row"><label>Restart run</label><button class="btn ghost small keybind" data-action="restart" id="keybind-restart">R</button></div>
+        <div class="set-note">Arrow keys always work as well as your chosen keys. Reset Defaults (below) restores W A S D.</div>
+      </div>
+      <div class="set-cat"><h3>TOUCH</h3>
+        <div class="set-row"><label>Touch controls</label><div class="seg" id="set-controls"><button data-v="wheel">STEERING WHEEL</button><button data-v="buttons">BUTTONS</button></div></div>
+        <div class="set-row"><label>Touch control size</label><div class="seg" id="set-touchsize"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
+        <div class="set-row"><label>Steering sensitivity</label><input type="range" id="set-sens" min="0.5" max="2" step="0.1" value="1"><span id="set-sens-val">1.0&times;</span></div>
+        <div class="set-row"><label>Tilt steering (phone)</label><button class="btn ghost small" id="set-tilt">OFF</button><button class="btn ghost small" id="btn-tilt-calibrate">CALIBRATE</button></div>
+        <div class="set-note">Calibrate zeroes your current hold angle — hold the phone the way you like to drive, then tap CALIBRATE. Tilt stays off until you turn it on.</div>
+      </div>
+      <div class="set-cat"><h3>GAMEPAD</h3>
+        <div class="set-note" id="gamepad-status">No gamepad detected — connect one and press any button.</div>
+        <div class="set-row"><label>Steer</label><span class="set-val">Left stick / D-pad (fixed)</span></div>
+        <div class="set-row"><label>Accelerate</label><span class="set-val">Right trigger (fixed)</span></div>
+        <div class="set-row"><label>Brake</label><span class="set-val">Left trigger (fixed)</span></div>
+        <div class="set-row"><label>Nitro</label><button class="btn ghost small padbind" data-action="nitro" id="padbind-nitro">BUTTON 0 (A)</button></div>
+        <div class="set-row"><label>Switch camera</label><button class="btn ghost small padbind" data-action="camera" id="padbind-camera">BUTTON 2 (X)</button></div>
+        <div class="set-row"><label>Pause</label><button class="btn ghost small padbind" data-action="pause" id="padbind-pause">BUTTON 9 (START)</button></div>
+        <div class="set-note">Tap a button above, then press the gamepad button you want. Steering and triggers cannot be remapped — that is how gamepads report them.</div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="gameplay">
+      <div class="set-cat"><h3 data-i18n="settings.tab.gameplay">GAMEPLAY</h3>
+        <div class="set-row"><label data-i18n="settings.camera">Camera</label><div class="seg" id="set-camera"><button data-v="chase" data-i18n="settings.chase">CHASE</button><button data-v="cockpit" data-i18n="settings.cockpit">COCKPIT</button></div></div>
+        <div class="set-row"><label data-i18n="settings.speedUnits">Speed units</label><div class="seg" id="set-speedunits"><button data-v="kmh">KM/H</button><button data-v="mph">MPH</button></div></div>
+        <div class="set-row"><label data-i18n="settings.hudSize">HUD size</label><div class="seg" id="set-hudscale"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
+        <div class="set-row"><label data-i18n="settings.easyMode">Easy Mode (slower traffic, wider gaps)</label><button class="btn ghost small" id="set-easymode">OFF</button></div>
+        <div class="set-row"><label>Auto-accelerate (no need to hold W / GAS)</label><button class="btn ghost small" id="set-autoaccel">OFF</button></div>
+        <div class="set-row"><label>Lane assist (gentle steering help toward the lane centre)</label><button class="btn ghost small" id="set-laneassist">OFF</button></div>
+        <div class="set-row"><label>Speed limit (caps top speed at about 72% — also on in Easy Mode)</label><button class="btn ghost small" id="set-speedlimit">OFF</button></div>
+        <div class="set-row"><label>Headlights (L key or HUD button — real lights, visible at night)</label><button class="btn ghost small" id="set-headlights">OFF</button></div>
+        <div class="set-note">Easy Mode turns lane assist and the speed limit on automatically.</div>
+        <div class="set-row"><label data-i18n="settings.weather">Weather</label><div class="seg" id="set-weather"><button data-v="auto" data-i18n="settings.weatherAuto">AUTO</button><button data-v="calm" data-i18n="settings.weatherCalm">CALM</button></div></div>
+        <div class="set-note" data-i18n="settings.weatherNote">Auto: weather fits the map and arrives as you drive — sandstorms in Desert Dunes, heavy snow on Snow Peaks, rain in the forest and city. You always get a friendly warning first. Calm: no weather hazards at all.</div>
+        <div class="set-row"><label>Replay tutorial</label><button class="btn ghost small" id="btn-replay-tutorial">REPLAY TUTORIAL</button></div>
+        <div class="set-row"><label>Friend challenge seed</label><button class="btn ghost small" id="btn-seed">SHOW MY SEED</button></div>
+        <div class="set-row"><label>Enter a friend's seed</label><input type="text" id="set-seed-input" placeholder="SUN-E9IX" maxlength="8" style="width:180px;"><button class="btn ghost small" id="btn-seed-apply">USE SEED</button></div>
+        <div class="set-note" id="seed-note"></div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="accessibility">
+      <div class="set-cat"><h3 data-i18n="settings.tab.accessibility">ACCESSIBILITY</h3>
+        <div class="set-row"><label data-i18n="settings.textSize">Text size</label><div class="seg" id="set-textsize"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
+        <div class="set-row"><label>Colour-blind friendly colours</label><button class="btn ghost small" id="set-colorblind">OFF</button></div>
+        <div class="set-note">Colour-blind mode swaps green/red for blue/orange. Important states always show words and icons too, never colour alone.</div>
+        <div class="set-row"><label data-i18n="settings.reduceMotion">Reduce motion</label><button class="btn ghost small" id="set-motion">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.highContrast">High contrast</label><button class="btn ghost small" id="set-highcontrast">OFF</button></div>
+        <div class="set-note">High contrast makes panels darker and text, borders and buttons brighter.</div>
+        <div class="set-row"><label>Subtitles for sound cues</label><button class="btn ghost small" id="set-subtitles">OFF</button></div>
+        <div class="set-note">Shows a short caption for near-misses, power-ups, nitro and crashes, so you never miss a sound cue.</div>
+        <div class="set-row"><label data-i18n="settings.haptics">Haptics (vibration)</label><button class="btn ghost small" id="set-haptics">ON</button></div>
+        <div class="set-row"><label>Break reminder (after 30 min)</label><button class="btn ghost small" id="set-break">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.pipTips">Pip tips (co-driver hints)</label><button class="btn ghost small" id="set-piptips">ON</button></div>
+        <div class="set-note">Pip only appears in the tips ticker and tutorial hints — never in celebrations or results. Turn it off to hide Pip completely.</div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="profile">
+      <div class="set-cat"><h3>PROFILE AND DATA</h3>
+        <div class="set-row"><label>Current player</label><span class="set-val" id="set-profile-line">Ace</span><button class="btn ghost small" id="btn-set-profile">MANAGE PLAYERS</button></div>
+        <div class="set-row"><label>Save file — export</label><button class="btn ghost small" id="btn-export-save">DOWNLOAD SAVE</button></div>
+        <div class="set-note">Downloads your whole save (coins, cars, upgrades, missions, settings) as one JSON file. Keep it as a backup.</div>
+        <div class="set-row"><label>Save file — import</label><button class="btn ghost small" id="btn-import-save">CHOOSE SAVE FILE</button><input type="file" id="import-save-file" accept=".json,application/json" class="hidden"></div>
+        <div class="set-note" id="import-note">Importing replaces your current save. A file that is not a valid Apex Cockpit save is rejected and your current save is left untouched.</div>
+        <div class="set-row"><label>Reset everything</label><button class="btn ghost small" id="btn-full-reset">RESET ALL DATA</button></div>
+        <div class="set-note">Deletes all progress, cars, coins and settings and restarts at the first-run screen. Tap twice to confirm.</div>
+        <div class="set-row"><label data-i18n="settings.install">Install app (play offline)</label><button class="btn ghost small hidden" id="btn-install-app" data-i18n="settings.installBtn">INSTALL APP</button></div>
+        <div class="set-note" id="install-note">Install Apex Cockpit on this device to play offline, straight from your home screen.</div>
+      </div>
+    </div>
+
+    <div class="set-tabpage hidden" data-stabpage="help">
+      <div class="set-cat"><h3>CREDITS AND HELP</h3>
+        <div class="set-note" id="settings-credits">Cars: &ldquo;Hot Hatchback&rdquo;, &ldquo;Sport Sedan&rdquo;, &ldquo;Luxury SUV&rdquo;, &ldquo;Mid-Engine Supercar&rdquo;, &ldquo;Grand Tourer&rdquo; by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 &mdash; recoloured. Traffic cars: Kenney Car Kit, CC0. Built with Three.js. Apex Cockpit is a free, offline game &mdash; no ads, no purchases, no accounts, no tracking. Stuck? Steer A/D, accelerate W, brake S, pause Esc, switch camera C.</div>
+        <div class="set-note">How to play: steer with A / D or the arrow keys, accelerate with W, brake with S, nitro with N, switch camera with C, pause with Esc or P, restart a run with R. On a phone, drag the wheel or use the buttons, and hold GAS to drive. Change any key on the CONTROLS tab.</div>
+        <div class="set-note" id="settings-version">Apex Cockpit v1.8.0 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
+      </div>
+    </div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-settings-reset" data-i18n="settings.resetDefaults">RESET DEFAULTS</button>
+      <button class="btn" id="btn-settings-back" data-i18n="common.done">DONE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Achievements — Redesign Phase D: header progress bar + per-row real
+     progress (see achievementProgress() in main.js). IDs kept.
+     Phase E: category filter chips + rarity badges + SVG icons + NEW
+     claim animation for freshly unlocked achievements. -->
+<div id="achievements" class="overlay dim hidden" role="dialog" aria-label="Achievements">
+  <div class="panel">
+    <div class="panel-body">
+    <h2 style="text-align:center;">ACHIEVEMENTS</h2>
+    <div id="ach-count" style="text-align:center;font-size:14px;font-weight:700;color:#ffd98a;"></div>
+    <div class="ach-summary"><div class="prog"><i id="ach-bar" style="width:0%"></i></div></div>
+    <div id="ach-filters" class="ach-filters" role="group" aria-label="Filter achievements by category"></div>
+    <div id="ach-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-ach-back">&larr; BACK TO MENU</button>
+    </div>
+  </div>
+</div>
+
+<!-- Game modes -->
+<div id="modes" class="overlay dim hidden" role="dialog" aria-label="Game modes">
+  <div class="panel">
+    <h2 data-i18n="modes.title">GAME MODES</h2>
+    <div class="panel-body">
+    <div class="sub" style="text-align:center;" data-i18n="modes.sub">Pick how you want to drive. Every mode is a real game, not a card.</div>
+    <div id="mode-grid">
+      <button class="mode-card" id="mode-endless"><img class="mode-img" loading="eager" decoding="async" id="mode-img-endless" src="assets/previews/city.png" alt="Endless Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg> Endless Drive</b><span>The classic run: dodge traffic, collect coins, chase your best distance. A crash ends the run.</span><span class="mode-tag">ON YOUR SELECTED MAP</span><span class="mode-stat" id="mode-stat-endless"></span></button>
+      <button class="mode-card" id="mode-mission"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/city.png" alt="Mission Mode preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg> Mission Mode</b><span>25 missions across 5 maps — distance, coins, near-misses, speed, timed runs and off-road driving. Earn coin rewards.</span><span class="mode-tag">25 MISSIONS</span><span class="mode-stat" id="mode-stat-mission"></span></button>
+      <button class="mode-card" id="mode-timetrial"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/highway.png" alt="Time Trial preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Time Trial</b><span>Race 2 km against the clock on any map, through 4 checkpoints. Beat your best time per map.</span><span class="mode-tag">2 KM &middot; 4 CHECKPOINTS</span><span class="mode-stat" id="mode-stat-timetrial"></span></button>
+      <button class="mode-card" id="mode-checkpoint"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/snow.png" alt="Checkpoint Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Checkpoint Rush</b><span>Beat the clock — 60 seconds to start, +15 seconds at every 500 m checkpoint. Reach 2 km to finish.</span><span class="mode-tag">60 S &middot; +15 S PER CHECKPOINT</span><span class="mode-stat" id="mode-stat-checkpoint"></span></button>
+      <button class="mode-card" id="mode-daily"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/city.png" alt="Daily Challenge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> Daily Challenge</b><span>Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.</span><span class="mode-tag">SEEDED ROAD &middot; TODAY ONLY</span><span class="mode-stat" id="mode-stat-daily"></span></button>
+      <button class="mode-card" id="mode-convoy"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/forest.png" alt="Convoy Dodge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg> Convoy Dodge</b><span>Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?</span><span class="mode-tag">HEAVY TRAFFIC &middot; FREE LANE GUARANTEED</span><span class="mode-stat" id="mode-stat-convoy"></span></button>
+      <button class="mode-card" id="mode-coinrush"><img class="mode-img" loading="eager" decoding="async" src="assets/previews/desert.png" alt="Coin Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a5.5 5.5 0 1 1 5 5.5"/></svg> Coin Rush</b><span>Dense coin routes, tighter traffic, double coin pickups. Epic &amp; Legendary cars earn +25% more.</span><span class="mode-tag">DOUBLE COINS &middot; TIGHT TRAFFIC</span><span class="mode-stat" id="mode-stat-coinrush"></span></button>
+      <button class="mode-card" id="mode-freedrive"><img class="mode-img" loading="eager" decoding="async" src="assets/cars/thumbs/trail_titan.png" alt="Free Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg> Free Drive</b><span>Relaxed driving on your selected map — no timer, no crash-ends-run. Bumps just slow you down. Coins still count.</span><span class="mode-tag">NO PRESSURE</span><span class="mode-stat" id="mode-stat-freedrive"></span></button>
+    </div>
+        </div>
+    <div class="row panel-foot" style="margin-top:18px;">
+      <button class="btn ghost" id="btn-modes-back" data-i18n="common.back">&larr; BACK TO MENU</button>
+    </div>
+  </div>
+</div>
+
+<!-- Mission select — Redesign Phase D: header summary with real totals
+     (missions done / 25, rewards claimed vs still to earn) + overall bar.
+     Tabs, list and back button IDs unchanged. -->
+<div id="missions" class="overlay dim hidden" role="dialog" aria-label="Missions">
+  <div class="panel">
+    <h2>MISSIONS</h2>
+    <div class="panel-body">
+    <div class="sub" style="text-align:center;">Finish one mission to unlock the next on that map. Rewards go straight to your coin wallet.</div>
+    <div class="msn-summary">
+      <div class="msn-head"><span id="msn-count"></span><span id="msn-rewards"></span></div>
+      <div class="prog"><i id="msn-bar" style="width:0%"></i></div>
+    </div>
+    <div id="mission-tabs"></div>
+    <div id="mission-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-missions-back">&larr; BACK TO MODES</button>
+    </div>
+  </div>
+</div>
+
+<!-- Time trial map select -->
+<div id="ttmaps" class="overlay dim hidden" role="dialog" aria-label="Time trial maps">
+  <div class="panel">
+    <h2>TIME TRIAL — PICK A MAP</h2>
+    <div class="panel-body">
+    <div class="sub" style="text-align:center;">2 km, 4 checkpoints, one clock. Your best time is saved per map.</div>
+    <div id="tt-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-tt-back">&larr; BACK TO MODES</button>
+    </div>
+  </div>
+</div>
+
+<!-- Mission / time-trial result — Phase E (V2 overhaul): animated
+     score breakdown (one row per line, staggered in), run stars, reward
+     pop-ups, XP fill animation and a personal-best banner. -->
+<div id="result" class="overlay dim hidden" role="dialog" aria-label="Run result">
+  <div class="panel">
+    <h2 id="result-title">MISSION COMPLETE</h2>
+    <div class="panel-body">
+    <div id="result-sub" style="font-size:15px;color:#e8e4ff;margin-top:4px;"></div>
+    <div id="result-pb" class="pb-banner hidden"></div>
+    <div id="result-stars" class="res-stars" aria-label="Run stars"></div>
+    <div class="stats">
+      <div><div class="k" data-i18n="result.distance">DISTANCE</div><div class="v" id="result-dist">0 m</div></div>
+      <div><div class="k" data-i18n="result.time">TIME</div><div class="v" id="result-time">0:00.0</div></div>
+      <div><div class="k" data-i18n="result.coins">COINS</div><div class="v" id="result-coins">0</div></div>
+      <div><div class="k" data-i18n="result.reward">REWARD</div><div class="v" id="result-reward" style="color:#ffd34d;">+0</div></div>
+    </div>
+    <div id="result-breakdown" class="rb-list"></div>
+    <div id="result-rewards" class="reward-pops"></div>
+    <div id="result-xp"><div class="xp-bar"><i id="result-xp-fill"></i></div><div id="result-xp-text"></div></div>
+    <div id="result-weather" class="result-weather"></div>
+    <div id="result-nextgoal"></div>
+    <div class="unlock-progress" id="result-next-car"></div>
+        </div>
+    <div id="result-levelup" class="hidden"></div>
+    <div id="result-confetti" class="confetti"></div>
+    <div class="row panel-foot">
+      <button class="btn gold" id="btn-result-retry" data-i18n="result.driveAgain">&#8635; DRIVE AGAIN</button>
+      <button class="btn" id="btn-result-garage" data-i18n="result.garage">GARAGE</button>
+      <button class="btn ghost" id="btn-result-menu" data-i18n="result.mainMenu">MAIN MENU</button>
+      <button class="btn ghost" id="btn-result-spin" data-i18n="result.spin">SPIN</button>
+      <button class="btn ghost" id="btn-result-photo" data-i18n="result.photo">PHOTO</button>
+      <button class="btn ghost" id="btn-result-card" data-i18n="result.scoreCard">SCORE CARD</button>
+      <button class="btn ghost" id="btn-result-replay" data-i18n="result.replay">REPLAY</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pause — Phase E (V2 overhaul): blurred game background (the frozen
+     run stays visible behind the panel) + live run stats. -->
+<div id="pause" class="overlay dim hidden" role="dialog" aria-label="Paused">
+  <div class="panel">
+    <h2 data-i18n="result.paused">PAUSED</h2>
+    <div class="panel-body">
+    <div id="pause-info" class="sub" style="margin-bottom:14px;"></div>
+    <div id="pause-stats" class="stats" style="margin:4px 0 10px;">
+      <div><div class="k" data-i18n="result.distance">DISTANCE</div><div class="v" id="pause-dist">0 m</div></div>
+      <div><div class="k" data-i18n="result.coins">COINS</div><div class="v" id="pause-coins">0</div></div>
+      <div><div class="k" data-i18n="result.speed">SPEED</div><div class="v" id="pause-speed">0 km/h</div></div>
+      <div><div class="k" data-i18n="result.time">TIME</div><div class="v" id="pause-time">0:00</div></div>
+    </div>
+        </div>
+    <div class="row panel-foot">
+      <button class="btn" id="btn-resume" data-i18n="result.resume">RESUME</button>
+      <button class="btn ghost" id="btn-restart" data-i18n="result.restart">RESTART RUN</button>
+      <button class="btn ghost" id="btn-pause-settings" data-i18n="result.settings">SETTINGS</button>
+      <button class="btn ghost" id="btn-quit" data-i18n="result.mainMenu">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<!-- Game over -->
+<div id="gameover" class="overlay hidden" role="dialog" aria-label="Crashed, run over" style="background:rgba(26,8,14,.72);">
+  <div class="panel">
+    <h2 class="crash" data-i18n="result.crashed">CRASHED</h2>
+    <div class="panel-body">
+    <div id="go-newbest" class="hidden" style="font-size:15px;font-weight:800;color:var(--gold-soft);letter-spacing:.08em;"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.7 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></svg> NEW BEST DISTANCE! <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.7 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></svg></div>
+    <div id="go-stars" class="res-stars" aria-label="Run stars"></div>
+    <div class="stats">
+      <div><div class="k" data-i18n="result.score">SCORE</div><div class="v" id="go-score">0</div></div>
+      <div><div class="k" data-i18n="result.distance">DISTANCE</div><div class="v" id="go-dist">0 m</div></div>
+      <div><div class="k" data-i18n="result.coins">COINS</div><div class="v" id="go-coins">0</div></div>
+      <div><div class="k" data-i18n="result.best">BEST</div><div class="v" id="go-best">0 m</div></div>
+    </div>
+    <div id="go-breakdown" class="rb-list"></div>
+    <div id="go-xp"><div class="xp-bar"><i id="go-xp-fill"></i></div><div id="go-xp-text"></div></div>
+    <div id="go-weather" class="result-weather"></div>
+    <div class="unlock-progress" id="go-next-car"></div>
+        </div>
+    <div id="go-revive-wrap"><button class="btn gold hidden" id="btn-revive">REVIVE</button><div id="go-easy-offer" class="hidden"><button class="btn ghost" id="btn-easy-offer">Try Easy Mode?</button></div><div id="go-pip" class="sub"></div></div>
+    <div id="go-confetti" class="confetti"></div>
+    <div class="row panel-foot">
+      <button class="btn" id="btn-retry" data-i18n="result.driveAgain">&#8635; DRIVE AGAIN</button>
+      <button class="btn ghost" id="btn-go-replay" data-i18n="result.replay">REPLAY</button>
+      <button class="btn ghost" id="btn-go-menu" data-i18n="result.mainMenu">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Phase 5 screens -->
+<div id="onboard" class="overlay dim hidden" role="dialog" aria-label="Pick your driver">
+  <div class="panel"><h2>PICK YOUR DRIVER</h2><div class="panel-body">
+    <div class="sub">Choose a name and a driver — they stay on this device only, nothing is sent anywhere.</div>
+    <div id="onboard-names"></div>
+    <div class="set-row"><label>Or type your own name</label><input type="text" id="onboard-name-input" maxlength="12" placeholder="Your name"></div>
+    <div id="onboard-avatars"></div>
+    <div class="set-row"><label>Helmet colour</label><div id="onboard-helmets"></div></div>
+    <div id="onboard-msg"></div></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-onboard-done">LET'S DRIVE!</button></div>
+  </div>
+</div>
+<div id="profile" class="overlay dim hidden" role="dialog" aria-label="Profile">
+  <div class="panel"><h2>PROFILE</h2><div class="panel-body"><div id="profile-body"></div>
+    <div id="profile-leaderboard"></div>
+    <div class="row" style="margin-top:10px;"><button class="btn ghost small" id="btn-add-profile">+ ADD PLAYER</button><button class="btn ghost small" id="btn-switch-profile">SWITCH PLAYER</button><button class="btn gold small" id="btn-profile-leaderboard">LEADERBOARD</button></div>
+    <div id="profile-msg"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-profile-back">&larr; BACK TO MENU</button></div>
+  </div>
+</div>
+<!-- Local Leaderboard — Phase E (V2 overhaul): per map AND per mode,
+     built only from this device's players (the 5 local profiles + their
+     best-run records). No network, no fake entries — a map/mode with no
+     runs yet shows an honest empty state, not invented names or scores. -->
+<div id="leaderboard" class="overlay dim hidden" role="dialog" aria-label="Local leaderboard">
+  <div class="panel">
+    <div class="panel-body">
+    <h2 style="text-align:center;">LEADERBOARD</h2>
+    <div class="sub" style="text-align:center;">Local players on this device only — no network, no strangers, no fake scores.</div>
+    <div id="lb-mode-filters" class="lb-filters" role="group" aria-label="Filter by mode"></div>
+    <div id="lb-map-filters" class="lb-filters" role="group" aria-label="Filter by map"></div>
+    <div id="lb-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-lb-back">&larr; BACK TO PROFILE</button>
+    </div>
+  </div>
+</div>
+<div id="quests" class="overlay dim hidden" role="dialog" aria-label="Quests">
+  <div class="panel"><h2>DAILY QUESTS</h2><div class="panel-body"><div id="quest-streak"></div><div id="quest-list"></div><h3 style="margin-top:14px;">WEEKLY CHALLENGES</h3><div id="quest-weekly"></div><div id="quest-grace"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-quests-back">&larr; BACK TO MENU</button></div>
+  </div>
+</div>
+<!-- Phase F: post-run replay highlight — the last 5 s of the run: a
+  captured frame (PNG) + the run's final stretch. Save-as-GIF is not
+  included (no offline GIF encoder is vendored); the frame saves as PNG. -->
+<div id="replay" class="overlay dim hidden" role="dialog" aria-label="Replay highlight">
+  <div class="panel"><h2>REPLAY HIGHLIGHT</h2><div class="panel-body">
+    <div class="sub">The last 5 seconds of your run — the highlight frame, saved as a PNG if you want it.</div>
+    <img id="replay-img" alt="Replay highlight frame" style="width:100%;border-radius:10px;background:#0b1020;">
+    <div id="replay-stats" class="sub" style="margin-top:8px;"></div>
+  </div>
+    <div class="row panel-foot">
+      <button class="btn gold" id="btn-replay-download">SAVE PNG</button>
+      <button class="btn ghost" id="btn-replay-close">CLOSE</button>
+    </div>
+  </div>
+</div>
+<div id="roadpass" class="overlay dim hidden" role="dialog" aria-label="Road Pass">
+  <div class="panel"><h2>ROAD PASS</h2><div class="panel-body"><div class="sub">Free rewards for playing — same XP as your level. No payments, ever.</div><div id="roadpass-list"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-roadpass-back">&larr; BACK TO MENU</button></div>
+  </div>
+</div>
+<div id="collection" class="overlay dim hidden" role="dialog" aria-label="Collection">
+  <div class="panel"><h2>COLLECTION</h2><div class="panel-body"><div id="collection-pct"></div><div id="collection-list"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-collection-back">&larr; BACK TO MENU</button></div>
+  </div>
+</div>
+<div id="customise" class="overlay dim hidden" role="dialog" aria-label="Customise car">
+  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="customise"></div><h2>CUSTOMISE</h2><div class="panel-body"><div id="customise-body"></div><div id="customise-msg"></div></div>
+    <div class="row panel-foot"><button class="btn" id="btn-customise-reset">RESET LOOK</button><button class="btn ghost" id="btn-customise-back">&larr; BACK TO GARAGE</button></div>
+  </div>
+</div>
+<div id="spin" class="overlay dim hidden" role="dialog" aria-label="Daily spin">
+  <div class="panel"><h2>MYSTERY CRATE</h2><div class="panel-body">
+    <div class="crate-art" aria-hidden="true"><svg viewBox="0 0 220 150">
+      <defs><linearGradient id="crateBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2a72"/><stop offset="1" stop-color="#171233"/></linearGradient>
+      <linearGradient id="crateLid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe066"/><stop offset="1" stop-color="#f5a400"/></linearGradient></defs>
+      <ellipse cx="110" cy="138" rx="78" ry="9" fill="rgba(0,0,0,.45)"/>
+      <rect x="34" y="58" width="152" height="76" rx="12" fill="url(#crateBody)" stroke="#35d0ff" stroke-width="3"/>
+      <rect x="26" y="38" width="168" height="30" rx="10" fill="url(#crateLid)"/>
+      <rect x="98" y="38" width="24" height="96" fill="#ffc400" opacity=".9"/>
+      <circle cx="110" cy="82" r="17" fill="#0d1026" stroke="#ffe066" stroke-width="3"/>
+      <path d="M104 78a6.5 6.5 0 1 1 9 5.4c-2 .8-3 1.8-3 4" fill="none" stroke="#ffe066" stroke-width="3.4" stroke-linecap="round"/><circle cx="110" cy="93" r="2.2" fill="#ffe066"/>
+      <path d="M44 24l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM178 14l2.4 6.4 6.4 2.4-6.4 2.4L178 32l-2.4-6.4-6.4-2.4 6.4-2.4z" fill="#7fe6ff"/>
+    </svg></div>
+    <div id="spin-odds" class="sub"></div><div id="spin-result" style="font-size:18px;font-weight:800;margin:14px 0;"></div></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-spin-open">OPEN CRATE</button><button class="btn ghost" id="btn-spin-back">BACK</button></div>
+  </div>
+</div>
+<div id="photo" class="overlay dim hidden" role="dialog" aria-label="Photo mode">
+  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="photo"></div><h2>PHOTO MODE</h2><div class="panel-body"><img id="photo-img" alt="Your car photo" style="max-width:100%;border-radius:12px;"><div class="sub">Saved on this device only — nothing is uploaded.</div>
+    <div class="photo-controls">
+      <div class="set-row"><label>Field of view</label><input type="range" id="photo-fov" min="30" max="70" value="50" aria-label="Field of view"><span id="photo-fov-val">50°</span></div>
+      <div class="set-row"><label>Filter</label><div class="photo-seg" id="photo-filters"><button class="chip-btn sel" data-filter="none">None</button><button class="chip-btn" data-filter="vivid">Vivid</button><button class="chip-btn" data-filter="warm">Warm</button><button class="chip-btn" data-filter="mono">Mono</button><button class="chip-btn" data-filter="rainy">Rainy</button><button class="chip-btn" data-filter="snowy">Snowy</button><button class="chip-btn" data-filter="sandy">Sandy</button></div></div>
+      <div class="set-row"><label>Time of day</label><div class="photo-seg" id="photo-tod"><button class="chip-btn sel" data-tod="day">Day</button><button class="chip-btn" data-tod="sunset">Sunset</button><button class="chip-btn" data-tod="night">Night</button></div></div>
+      <div class="sub">Drag to orbit &middot; scroll or pinch to zoom. The filter and time of day are baked into the saved PNG.</div>
+    </div></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-photo-capture">CAPTURE</button><a class="btn gold" id="btn-photo-download" download="apex-cockpit-photo.png">DOWNLOAD PNG</a><button class="btn ghost" id="btn-photo-back">BACK</button></div>
+  </div>
+</div>
+<div id="levelup" class="overlay dim hidden" role="dialog" aria-label="Level up">
+  <div class="panel"><h2 id="levelup-title">LEVEL UP!</h2><div class="panel-body"><div id="levelup-body" style="font-size:17px;"></div><div id="levelup-confetti" class="confetti"></div></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-levelup-ok">AWESOME!</button></div>
+  </div>
+</div>
+<!-- v1.7.0 Task D: car-unlock celebration. Shown immediately when a
+     lifetime-coins milestone is crossed in the menus, queued to the
+     results / pause screen when crossed mid-run (a toast announces it
+     while driving), and once as a summary card when an older save is
+     migrated. Independent overlay (not a setState screen) so it can
+     sit over the hub, garage, results or pause without hiding them. -->
+<div id="car-unlock" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="New car unlocked">
+  <div class="panel unlock-panel"><h2 id="car-unlock-title">NEW CAR UNLOCKED!</h2><div class="panel-body">
+    <div id="car-unlock-cars" class="unlock-cars"></div>
+    <div id="car-unlock-body" style="font-size:16px;text-align:center;"></div>
+    <div id="car-unlock-confetti" class="confetti"></div></div>
+    <div class="row panel-foot">
+      <button class="btn gold" id="btn-unlock-drive">&#9654; DRIVE</button>
+      <button class="btn" id="btn-unlock-select">SELECT</button>
+      <button class="btn ghost" id="btn-unlock-close">LATER</button>
+    </div>
+  </div>
+</div>
+<div id="break-reminder" class="overlay dim hidden" role="dialog" aria-label="Time for a break">
+  <div class="panel"><h2>TIME FOR A BREAK?</h2><div class="panel-body"><p>You have been driving for 30 minutes. A little rest keeps racing fun!</p></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-break-ok">OK, THANKS!</button><button class="btn ghost" id="btn-break-keep">KEEP DRIVING</button></div>
+  </div>
+</div>
+<!-- Events — Phase B (V2 hub): daily challenge (today's seeded road),
+     weekly challenges and the mystery crate. All free, all earned in play. -->
+<div id="events" class="overlay dim hidden" role="dialog" aria-label="Events">
+  <div class="panel">
+    <div class="panel-body">
+    <h2 style="text-align:center;">EVENTS</h2>
+    <div class="sub" style="text-align:center;">Fresh challenges every day — all free, all earned in play. No payments, ever.</div>
+    <div id="events-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-events-back">&larr; BACK TO MENU</button>
+    </div>
+  </div>
+</div>
+
+<!-- Shop — Phase B (V2 hub): earn-only shop. Coins and gems earned in play
+     buy paints, wheels, stickers, spins and streak-save tokens. No real
+     money, no purchase UI of any kind. -->
+<div id="shop" class="overlay dim hidden" role="dialog" aria-label="Shop">
+  <div class="panel">
+    <div class="panel-body">
+    <h2 style="text-align:center;">SHOP</h2>
+    <div class="sub" style="text-align:center;">Everything here is earned in play — coins and gems only. No real money, ever.</div>
+    <div class="shop-wallets"><span class="balance"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <span id="shop-coins">0</span></span><span class="balance gems"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 5L12 20 3.5 9z" fill="#35d0ff" stroke="#1ea8d8" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5z" fill="none" stroke="#0b1020" stroke-width="1.2" stroke-linejoin="round"/></svg> <span id="shop-gems">0</span></span></div>
+    <div id="shop-list"></div>
+        </div>
+    <div class="row panel-foot" style="margin-top:16px;">
+      <button class="btn ghost" id="btn-shop-back">&larr; BACK TO MENU</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="load-art" aria-hidden="true"><svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="loadSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1030"/><stop offset=".55" stop-color="#2a1a5e"/><stop offset=".78" stop-color="#b03a6e"/><stop offset="1" stop-color="#ff8c42"/></linearGradient>
+    <linearGradient id="loadRoad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2148"/><stop offset="1" stop-color="#05071a"/></linearGradient></defs>
+    <rect width="1280" height="720" fill="url(#loadSky)"/>
+    <circle cx="640" cy="470" r="120" fill="#ffb52e" opacity=".85"/><circle cx="640" cy="470" r="170" fill="#ff8c42" opacity=".25"/>
+    <g fill="#0d1233"><rect x="0" y="330" width="90" height="220"/><rect x="100" y="280" width="70" height="270"/><rect x="180" y="360" width="110" height="190"/><rect x="990" y="350" width="110" height="200"/><rect x="1110" y="275" width="75" height="275"/><rect x="1195" y="340" width="85" height="210"/></g>
+    <g fill="#ffd98a" opacity=".8"><rect x="118" y="310" width="10" height="14"/><rect x="142" y="350" width="10" height="14"/><rect x="118" y="400" width="10" height="14"/><rect x="1128" y="320" width="10" height="14"/><rect x="1150" y="380" width="10" height="14"/><rect x="30" y="380" width="10" height="14"/><rect x="1225" y="390" width="10" height="14"/></g>
+    <polygon points="470,720 610,470 670,470 810,720" fill="url(#loadRoad)"/>
+    <polygon points="470,720 486,720 618,470 610,470" fill="#35d0ff" opacity=".8"/><polygon points="794,720 810,720 670,470 662,470" fill="#ffc400" opacity=".85"/>
+    <g fill="#f4f6ff"><polygon points="636,700 644,700 642,640 638,640"/><polygon points="637,610 643,610 641.5,570 638.5,570"/><polygon points="638,545 642,545 641,518 639,518"/></g>
+    <g><path d="M560 668 q6-26 34-32 l14-18 q4-6 14-6 h36 q10 0 15 7 l13 17 q28 6 34 32 l2 14 q0 8-9 8 h-12 q-4 10-16 10 t-16-10 h-58 q-4 10-16 10 t-16-10 h-12 q-9 0-9-8 z" fill="#0a0e26" stroke="#35d0ff" stroke-width="3"/>
+    <rect x="566" y="650" width="26" height="9" rx="4" fill="#ff5470"/><rect x="688" y="650" width="26" height="9" rx="4" fill="#ff5470"/></g>
+  </svg></div>
+  <div class="box">
+    <div class="load-logo">APEX <em>COCKPIT</em></div>
+    <div class="load-tag">ENDLESS DRIVE</div>
+    <div class="bar"><i id="loading-bar"></i></div>
+    <div id="loading-pct">0%</div>
+    <div id="loading-text">LOADING SUNSET CITY&hellip;</div>
+    <div class="load-tip"><span class="load-tip-label">TIP</span><div id="loading-tip"></div></div>
+  </div>
+</div>
+
+<!-- R-48: friendly full-screen recovery when WebGL fails (never a blank page).
+     Shown by window.__showWebglFail() (defined below) — the module script
+     calls it if the renderer cannot be created, and the contextlost listener
+     calls it if graphics die mid-session. -->
+<div id="webgl-fail" class="overlay dim hidden" role="alert" aria-label="3D graphics failed" style="z-index:60;">
+  <div class="panel" style="max-width:520px;text-align:center;">
+    <h2>UH-OH — THE ROAD NEEDS 3D!</h2>
+    <div class="panel-body">
+      <p style="font-size:16px;line-height:1.6;">Apex Cockpit needs WebGL (3D graphics) to drive, and this browser could not start it.</p>
+      <p id="webgl-fail-msg" style="font-size:13px;color:#aab3d0;"></p>
+      <ul style="text-align:left;font-size:15px;line-height:1.9;margin:10px auto;display:inline-block;">
+        <li>Try updating your browser to the newest version.</li>
+        <li>Try another browser (Chrome, Edge, Firefox or Safari).</li>
+        <li>On a school or shared device, ask a grown-up to turn on hardware acceleration.</li>
+      </ul>
+    </div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-webgl-retry" onclick="location.reload()">TRY AGAIN</button></div>
+  </div>
+</div>
+<!-- v1.7.0 Task E: iOS install help (Safari has no install prompt, so
+     INSTALL APP opens these friendly steps instead) + service-worker
+     update toast. Both are driven by the PWA script below, which runs
+     even if the game module fails to load. -->
+<div id="ios-install-card" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="How to install Apex Cockpit">
+  <div class="panel ios-install-panel">
+    <h2 data-i18n="install.iosTitle">PUT APEX COCKPIT ON YOUR HOME SCREEN!</h2>
+    <div class="panel-body">
+      <ol class="ios-steps">
+        <li>Tap the <b>Share</b> button in Safari (the square with an arrow pointing up).</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b> &mdash; then tap the Apex Cockpit icon to play, even offline!</li>
+      </ol>
+      <p class="ios-note">Ask a grown-up if you get stuck. It is free, with no ads and no account.</p>
+    </div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-ios-install-ok" data-i18n="install.gotIt">GOT IT!</button></div>
+  </div>
+</div>
+<div id="sw-update-toast" class="hidden" role="status" aria-live="polite">
+  <span data-i18n="install.updateReady">Update ready — a newer Apex Cockpit is waiting!</span>
+  <button class="btn gold small" id="btn-sw-reload" data-i18n="install.reload">RELOAD</button>
+  <button class="btn ghost small" id="btn-sw-later" data-i18n="install.later">LATER</button>
+</div>
+<script>
+window.__showWebglFail = function (msg) {
+  var l = document.getElementById('loading'); if (l) l.classList.add('hidden');
+  if (msg) { var m = document.getElementById('webgl-fail-msg'); if (m) m.textContent = msg; }
+  var f = document.getElementById('webgl-fail'); if (f) f.classList.remove('hidden');
+};
+window.addEventListener('webglcontextlost', function (e) { e.preventDefault(); window.__showWebglFail('The graphics ran into a problem and stopped.'); }, false);
+// PWA (R-45, finished v1.7.0 Task E): register the service worker so the
+// game installs and plays offline, surface a clear INSTALL APP button on
+// the hub (not just in Settings), help iOS Safari players (no install
+// prompt there) with friendly steps, hide install UI once installed, and
+// offer a reload when a new service worker is waiting. This plain script
+// runs before the game module, so install/update UI works even if the
+// module fails. Registration failure (file://, old browser) must never
+// break the game, so errors are swallowed silently.
+(function () {
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true; // iOS home-screen app
+  }
+  function isIOS() {
+    var ua = navigator.userAgent || '';
+    // iPadOS 13+ reports a Mac UA; touch points give it away.
+    return /iPhone|iPad|iPod/i.test(ua) ||
+      (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  }
+  function el(id) { return document.getElementById(id); }
+  function refreshInstallUI() {
+    var hub = el('btn-install-hub'), set = el('btn-install-app'), note = el('install-note');
+    var installed = isStandalone();
+    var canPrompt = !!window.__installPrompt;
+    var ios = isIOS();
+    // Hub button: only when tapping it can actually do something
+    // (browser prompt ready, or iOS steps). Never when installed.
+    if (hub) hub.classList.toggle('hidden', installed || (!canPrompt && !ios));
+    // Settings entry stays discoverable except once installed.
+    if (set) set.classList.toggle('hidden', installed);
+    if (note) {
+      note.textContent = installed
+        ? 'Apex Cockpit is installed on this device — you are playing the app. It works offline!'
+        : canPrompt
+          ? 'Tap INSTALL APP to put Apex Cockpit on this device and play offline.'
+          : ios
+            ? 'On iPhone/iPad: tap INSTALL APP for the 3 easy steps (Share, then Add to Home Screen).'
+            : 'If your browser offers installation it will appear here; you can also use the browser menu (Install app / Add to Home screen). The game still plays offline after your first visit.';
+    }
+    return { standalone: installed, promptReady: canPrompt, ios: ios };
+  }
+  function showIosCard() { var c = el('ios-install-card'); if (c) c.classList.remove('hidden'); }
+  function hideIosCard() { var c = el('ios-install-card'); if (c) c.classList.add('hidden'); }
+  // Shared by the hub button, the Settings button and main.js.
+  window.__pwaInstall = function () {
+    var p = window.__installPrompt;
+    if (p && p.prompt) {
+      // prompt() may return a promise for the choice (spec) — older
+      // Chrome exposes userChoice instead. Handle both, never throw.
+      var done = function (outcome) {
+        if (outcome === 'accepted') { window.__installPrompt = null; refreshInstallUI(); }
+      };
+      try {
+        var r = p.prompt();
+        if (r && r.then) r.then(function (res) { done(res && res.outcome); }).catch(function () {});
+        else if (p.userChoice) p.userChoice.then(function (res) { done(res && res.outcome); }).catch(function () {});
+      } catch (e) { /* prompt already used — browser will re-offer later */ }
+      return 'prompt';
+    }
+    if (isIOS() && !isStandalone()) { showIosCard(); return 'ios-card'; }
+    return 'unavailable';
+  };
+  window.__pwaState = function () {
+    var s = refreshInstallUI();
+    s.updateWaiting = !!window.__swWaiting;
+    return s;
+  };
+  window.__pwaRefreshInstallUI = refreshInstallUI;
+  ['btn-install-hub', 'btn-install-app'].forEach(function (id) {
+    var b = el(id);
+    if (b) b.addEventListener('click', function () {
+      var r = window.__pwaInstall();
+      if (r === 'unavailable') {
+        var note = el('install-note');
+        if (note && id === 'btn-install-app') note.textContent = 'Your browser is not offering installation right now — try the browser menu (Install app / Add to Home screen), or just keep playing: it works offline after this visit.';
+      }
+    });
+  });
+  var ok = el('btn-ios-install-ok'); if (ok) ok.addEventListener('click', hideIosCard);
+  var card = el('ios-install-card');
+  if (card) card.addEventListener('click', function (e) { if (e.target === card) hideIosCard(); });
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    window.__installPrompt = e;
+    refreshInstallUI();
+  });
+  window.addEventListener('appinstalled', function () {
+    window.__installPrompt = null;
+    hideIosCard();
+    refreshInstallUI();
+  });
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(display-mode: standalone)');
+    if (mq.addEventListener) mq.addEventListener('change', refreshInstallUI);
+  }
+  refreshInstallUI();
+
+  // --- Service worker + update flow ---
+  // A new worker installs and WAITS (sw.js no longer skipWaiting()s on
+  // install). We show "Update ready — RELOAD"; only the player's tap
+  // posts SKIP_WAITING, and only then does controllerchange reload the
+  // page (armed flag) — so first install and other tabs never cause a
+  // surprise reload or a reload loop.
+  var updateArmed = false, reloading = false;
+  function showUpdateToast(worker) {
+    window.__swWaiting = worker || window.__swWaiting || null;
+    var t = el('sw-update-toast'); if (t) t.classList.remove('hidden');
+  }
+  function hideUpdateToast() { var t = el('sw-update-toast'); if (t) t.classList.add('hidden'); }
+  var reloadBtn = el('btn-sw-reload'), laterBtn = el('btn-sw-later');
+  if (laterBtn) laterBtn.addEventListener('click', hideUpdateToast); // update applies next launch
+  if (reloadBtn) reloadBtn.addEventListener('click', function () {
+    updateArmed = true;
+    hideUpdateToast();
+    if (window.__swWaiting) window.__swWaiting.postMessage({ type: 'SKIP_WAITING' });
+    else if (!reloading) { reloading = true; location.reload(); }
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!updateArmed || reloading) return; // first-install claim etc.
+      reloading = true;
+      location.reload();
+    });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        window.__swRegistration = reg;
+        // Update already waiting from a previous visit.
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdateToast(reg.waiting);
+        reg.addEventListener('updatefound', function () {
+          var nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', function () {
+            // 'installed' + an existing controller = an update is waiting.
+            // No controller = first install, nothing to announce.
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateToast(nw);
+          });
+        });
+      }).catch(function () {});
+    });
+  }
+})();
+</script>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>
