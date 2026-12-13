@@ -62,7 +62,12 @@ let migrationUnlocks = [];
 export function takeMigrationUnlocks() { const r = migrationUnlocks; migrationUnlocks = []; return r; }
 export const DEFAULT_SETTINGS = {
   master: 0.7, engine: 0.8, music: 0.5, sfx: 0.8,
-  graphics: 'high', camera: 'chase', sensitivity: 1.0,
+  graphics: 'high', // 'low' | 'medium' | 'high' | 'ultra' (v1.9.0)
+  // v1.9.0: 0 = device graphics defaults not applied yet (old saves and
+  // fresh installs). main.js calls applyDeviceGraphicsDefaults() once at
+  // boot; it stamps 1 either way, so a later manual choice is preserved.
+  gfxProfileVersion: 0,
+  camera: 'chase', sensitivity: 1.0,
   controls: 'wheel', reduceMotion: false, muted: false, // m9: mute is a persisted setting
   // v1.7.0 Weather Director: weather follows the map + distance driven
   // (Auto), or hazards are off entirely (Calm, accessibility). The old
@@ -104,6 +109,51 @@ export const DEFAULT_SETTINGS = {
   // translated (js/i18n.js); deep content falls back to English.
   language: 'en',
 };
+// v1.9.0: entry-phone graphics defaults. Pure-ish helpers (no DOM, no
+// localStorage): main.js gathers the device signals and calls
+// applyDeviceGraphicsDefaults(save, device) early at boot, before the
+// renderer reads the settings. device = {coarsePointer, smallScreen,
+// deviceMemory, hardwareConcurrency, userAgentMobile} — every field is
+// optional; missing signals simply do not count as evidence.
+// A phone (coarse pointer and/or mobile UA on a small screen, or a
+// mobile device reporting little memory / few cores) starts on Low at
+// 75% resolution with shadows/bloom off and light particles, so an
+// entry Android (e.g. itel A60s) drives smoothly first and can raise
+// the preset manually afterwards. Desktops/touch laptops keep the
+// saved/default preset. Either way gfxProfileVersion is stamped 1, so
+// this runs exactly once and never overwrites a manual choice.
+export function isEntryMobileDevice(device = {}) {
+  if (!device || typeof device !== 'object') return false;
+  const coarse = !!device.coarsePointer;
+  const small = !!device.smallScreen;
+  const uaMobile = !!device.userAgentMobile;
+  const mem = (typeof device.deviceMemory === 'number' && isFinite(device.deviceMemory))
+    ? device.deviceMemory : null;
+  const cores = (typeof device.hardwareConcurrency === 'number' && isFinite(device.hardwareConcurrency))
+    ? device.hardwareConcurrency : null;
+  if (!coarse && !uaMobile) return false; // desktop / fine-pointer laptop
+  if (small) return true; // phone-sized touch screen
+  if (uaMobile && ((mem !== null && mem <= 4) || (cores !== null && cores <= 6))) return true;
+  if (coarse && mem !== null && mem <= 3) return true; // low-memory touch device
+  return false;
+}
+export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
+  if (!saveObj || typeof saveObj !== 'object') return { applied: false, reason: 'no-save' };
+  if (!saveObj.settings || typeof saveObj.settings !== 'object') saveObj.settings = {};
+  const st = saveObj.settings;
+  const version = (typeof st.gfxProfileVersion === 'number' && isFinite(st.gfxProfileVersion))
+    ? Math.floor(st.gfxProfileVersion) : 0;
+  if (version >= 1) return { applied: false, reason: 'already-set' };
+  st.gfxProfileVersion = 1;
+  if (!isEntryMobileDevice(device)) return { applied: false, reason: 'desktop' };
+  st.graphics = 'low';
+  st.resScale = 0.75;
+  st.shadows = false;
+  st.bloomOn = false;
+  st.particles = 'low';
+  st.adaptive = true;
+  return { applied: true, reason: 'mobile-default' };
+}
 export function defaultStats() {
   return { totalDistance: 0, totalCoinsEarned: 0, totalNearMisses: 0, topSpeed: 0,
     bestRunCoins: 0, bestRunDistance: 0, maxWallet: 0, runs: 0, missionsDone: 0, carsBought: 0,
@@ -158,6 +208,13 @@ export function ensureSaveFields(sv) {
   delete st.rain;
   if (!['auto', 'calm'].includes(st.weatherMode)) st.weatherMode = 'auto';
   if (!['en', 'ur'].includes(st.language)) st.language = 'en'; // Task G i18n
+  // v1.9.0: graphics preset incl. Ultra; unknown values fall back to
+  // High. gfxProfileVersion is a non-negative integer (0 = device
+  // defaults not applied yet — main.js stamps it at boot, see above).
+  if (!['low', 'medium', 'high', 'ultra'].includes(st.graphics)) st.graphics = 'high';
+  st.gfxProfileVersion = (typeof st.gfxProfileVersion === 'number' && isFinite(st.gfxProfileVersion) && st.gfxProfileVersion > 0)
+    ? Math.floor(st.gfxProfileVersion) : 0;
+  st.adaptive = !!st.adaptive;
   if (!['high', 'low', 'off'].includes(st.particles)) st.particles = 'high';
   if (!['unlimited', '60', '30'].includes(st.fpsCap)) st.fpsCap = 'unlimited';
   if (!['kmh', 'mph'].includes(st.speedUnits)) st.speedUnits = 'kmh';
