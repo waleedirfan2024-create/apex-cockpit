@@ -300,7 +300,7 @@ h1,h2,h3,.btn,.btn-gold,.btn-big{font-family:"Fredoka","Rubik",system-ui,sans-se
   .thumb{width:128px;min-height:44px;padding:9px 10px;border-radius:12px;border:1px solid rgba(255,255,255,.3);
     background:var(--panel);color:#fff;cursor:pointer;text-align:left;font-family:inherit;}
   /* Phase G: garage thumbs carry a real rendered showroom shot of the car
-     (assets/cars/thumbs/<id>.png), not just a name. */
+     (assets/cars/thumbs/<id>.webp), not just a name. */
   .thumb img{width:100%;height:56px;object-fit:cover;display:block;border-radius:8px;margin-bottom:6px;
     background:linear-gradient(135deg,#1a2048,#0a0a16);}
   /* FIX GROUP 5 (F1): thumb names used to truncate with an ellipsis at
@@ -3183,3 +3183,182 @@ body.gfx-low #steer-btns button{
   .hud-stat{height:22px;}
 }
 [dir="rtl"] #hud-speed .coins{line-height:1.3;}
+
+/* ================= v1.9.0: phone declutter + true-aspect art =================
+   Entry-phone pass (itel A60s class): fewer, calmer HUD/menu elements on
+   small screens, every touch target stays >= 44px, essential info
+   (speed, coins, score, distance, objective, weather warning, nitro)
+   is always retained. Car/map art is never stretched or heavily
+   cropped: 16:9 boxes and/or object-fit:contain on a dark glass
+   backdrop, so the whole car/preview is always visible. */
+
+/* --- true-aspect car/map imagery (all screens) --- */
+.hub-card img,.mode-card .mode-img,.thumb img,.upg-side img,
+#garage-loading img,.unlock-car img,.unlock-cars.multi .unlock-car img{
+  width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;
+  object-position:center;background:radial-gradient(120% 140% at 50% 0%,#1b2650,#070b1a 72%);}
+.hub-card img{max-height:118px;}
+.mode-card .mode-img{max-height:104px;}
+.upg-side img{max-height:168px;}
+#garage-loading img{max-height:120px;}
+.unlock-car img{width:min(320px,76vw);max-height:none;}
+.unlock-cars.multi .unlock-car img{width:min(176px,42vw);max-height:none;}
+.map-row img{width:88px;height:auto;aspect-ratio:16/9;object-fit:contain;
+  background:#0a0f22;}
+.tt-thumb{width:96px;height:auto;aspect-ratio:16/9;object-fit:contain;background:#0a0f22;}
+.map-hero{aspect-ratio:16/9;height:auto;min-height:0;max-height:min(56dvh,440px);
+  background:radial-gradient(120% 140% at 50% 0%,#1b2650,#070b1a 72%);}
+.map-hero img{object-fit:contain;object-position:center;}
+#photo-img,#replay-img{width:100%;height:auto;object-fit:contain;background:#070b1a;}
+
+/* --- settings: 4-option graphics segmented control always fits --- */
+.set-graphics-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.6fr);
+  align-items:center;}
+.seg-graphics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%;}
+.seg-graphics button{min-width:0;min-height:44px;padding:8px 4px;
+  font-size:clamp(11.5px,2.6vw,13.5px);letter-spacing:.02em;white-space:nowrap;}
+
+/* --- phone landscape (driving + menus): calm, compact, >=44px targets --- */
+@media (orientation:landscape) and (max-height:500px){
+  /* HUD: one slim top band; duplicate/secondary labels yield */
+  #hud-topleft{gap:5px;top:calc(8px + var(--safe-t));left:calc(10px + var(--safe-l));}
+  #hud-topleft .icon-btn,#hud-btns .icon-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
+  #hud-map{min-height:44px;max-width:24vw;font-size:12px;padding:5px 10px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #hud-objective{max-width:27vw;font-size:12px;padding:5px 9px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #hud-weather{max-width:34vw;font-size:12px;padding:4px 9px 4px 5px;}
+  .hud-weather-bar{display:none;} /* name + grip + BRAKE EARLY stay */
+  #hud-hill{font-size:11.5px;padding:4px 9px;}
+  #hud-mission{top:calc(8px + var(--safe-t));max-width:30vw;font-size:12.5px;
+    padding:5px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #hud-timer{top:calc(44px + var(--safe-t));font-size:18px;padding:3px 12px;}
+  #hud-speed{top:calc(8px + var(--safe-t));right:calc(10px + var(--safe-r));
+    min-width:0;padding:4px 10px 7px;}
+  #hud-speed .val{font-size:30px;line-height:1;}
+  #hud-speed .coins{height:20px;font-size:11.5px;gap:4px;margin-top:2px;}
+  .hud-stat{height:20px;padding:1px 6px;}
+  .hud-stat-lbl{display:none;} /* coin icon + numbers stay */
+  #hud-btns{top:calc(76px + var(--safe-t));right:calc(10px + var(--safe-r));gap:6px;}
+  #hud-btns #btn-camera{font-size:0;width:44px;padding:0;} /* icon only; aria-label/title unchanged */
+  #btn-camera .ic{width:22px;height:22px;}
+  #hud-btns #btn-horn,#hud-btns #btn-lights,#hud-btns #btn-drift{font-size:10px;padding:0 2px;}
+  #hud-rightstack{top:calc(126px + var(--safe-t));right:calc(10px + var(--safe-r));gap:5px;}
+  #hud-combo-meter{width:118px;height:22px;}
+  #hud-combo-label{font-size:11.5px;line-height:22px;}
+  #hud-combo{display:none;} /* the meter already shows the combo */
+  .pu-chip{font-size:12px;padding:4px 10px;}
+  #hud-drift,#hud-assist,#hud-lights{font-size:11.5px;padding:4px 10px;}
+  #hud-event{top:calc(72px + var(--safe-t));font-size:13px;padding:6px 14px;
+    max-width:52vw;white-space:normal;text-align:center;}
+  #hud-event.weather-warning{top:calc(64px + var(--safe-t));padding:8px 18px 10px;}
+  #hud-event .weather-banner-icon{width:34px;height:34px;margin-bottom:2px;}
+  #hud-event .weather-banner-title{font-size:18px;}
+  #hud-event .weather-banner-tip{font-size:12.5px;}
+  #hud-nitro{right:calc(10px + var(--safe-r));bottom:calc(104px + var(--safe-b));
+    width:92px;padding:6px;}
+  #btn-nitro{min-height:44px;font-size:14px;}
+  .nitro-bar{height:8px;margin-top:5px;}
+  #wheel{width:112px;height:112px;left:calc(14px + var(--safe-l));bottom:calc(12px + var(--safe-b));}
+  #steer-btns{left:calc(14px + var(--safe-l));bottom:calc(12px + var(--safe-b));gap:10px;}
+  #steer-btns button{width:72px;height:72px;min-width:44px;min-height:44px;}
+  #pedals{right:calc(14px + var(--safe-r));bottom:calc(12px + var(--safe-b));gap:10px;}
+  #gas{width:84px;height:84px;} #brake{width:64px;height:64px;}
+  #nitro-touch{width:60px;height:60px;font-size:12.5px;}
+  #tutorial{bottom:calc(132px + var(--safe-b));}
+  .pip-bubble{font-size:14px;padding:8px 12px 8px 8px;}
+  /* Menus: brand/tagline and tips yield; PLAY, cards, nav stay */
+  .hub-topbar{padding:6px calc(12px + var(--safe-r)) 2px calc(12px + var(--safe-l));gap:8px;}
+  .hub-topbar .brand h1{font-size:21px;line-height:1;}
+  .hub-topbar .brand .tag{display:none;}
+  .hub-player{min-height:44px;padding:4px 12px 4px 5px;}
+  .hub-avatar{width:32px;height:32px;font-size:21px;}
+  .hub-player-info .hub-xp{display:none;} /* name + level stay */
+  .balance{font-size:14px;padding:6px 10px;}
+  .hub-scroll{gap:7px;padding:2px calc(12px + var(--safe-r)) 6px calc(12px + var(--safe-l));}
+  .hub-hero{gap:8px;flex-wrap:nowrap;}
+  .hub-hero .menu-play{min-height:50px;font-size:17px;padding:9px 20px;}
+  .mode-carousel{min-width:0;}
+  .mode-card-hub,.carousel-arrow{min-height:50px;}
+  .carousel-arrow{width:44px;min-width:44px;}
+  .mode-card-hub{padding:6px 12px;}
+  .mode-card-hub b{font-size:15px;} .mode-card-hub span{font-size:12px;}
+  #btn-modes,#btn-install-hub{min-height:44px;}
+  .hub-cards{grid-template-columns:repeat(3,1fr);gap:8px;}
+  .hub-card{padding:8px 10px;gap:5px;}
+  .hub-card img{max-height:64px;}
+  .hub-card-body b{font-size:15px;} .hub-card-body span{font-size:12px;}
+  .hub-tips{display:none;}
+  .hub-nav{padding:4px calc(10px + var(--safe-r)) calc(6px + var(--safe-b)) calc(10px + var(--safe-l));}
+  .hub-nav-btn{min-height:48px;font-size:10.5px;}
+  .panel{padding:10px 16px 10px;max-height:calc(100dvh - 12px);}
+  .panel h2{font-size:22px;}
+  .panel .sub{font-size:12.5px;}
+  .map-hero{max-height:44dvh;}
+  .map-hero-name{font-size:24px;}
+  .map-row img{width:64px;}
+  .mode-card .mode-img{max-height:60px;}
+  .thumb img{display:none;} /* garage thumbs: names + prices stay (existing rule kept) */
+  .set-tabs{gap:5px;padding:5px;}
+  .set-tab{min-height:44px;padding:7px 6px;font-size:11.5px;}
+  .set-row{padding:6px 12px;margin-top:6px;}
+  .set-note{font-size:12.5px;padding:5px 12px 1px;}
+}
+
+/* --- phone portrait (menus; driving is landscape-only): single calm column --- */
+@media (orientation:portrait) and (max-width:560px){
+  .hub-topbar{padding:8px calc(12px + var(--safe-r)) 2px calc(12px + var(--safe-l));gap:8px;}
+  .hub-topbar .brand h1{font-size:23px;line-height:1;}
+  .hub-topbar .brand .tag{display:none;}
+  .hub-player{min-height:44px;padding:4px 12px 4px 5px;}
+  .hub-avatar{width:32px;height:32px;font-size:21px;}
+  .hub-player-info .hub-xp{width:64px;}
+  .balance{font-size:14.5px;padding:6px 10px;}
+  .hub-scroll{gap:8px;padding:2px calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l));}
+  .hub-hero{gap:8px;}
+  .hub-hero .menu-play{min-height:54px;font-size:19px;}
+  .mode-card-hub,.carousel-arrow{min-height:52px;}
+  .carousel-arrow{width:44px;min-width:44px;}
+  .hub-cards{grid-template-columns:1fr;gap:8px;}
+  .hub-card{padding:10px 12px;gap:6px;}
+  .hub-card img{max-height:150px;}
+  .hub-tips{font-size:13px;padding:7px 14px;border-radius:18px;}
+  .hub-nav-btn{min-height:50px;min-width:44px;}
+  .panel{width:96vw;padding:12px 14px 12px;max-height:calc(100dvh - 16px);}
+  .panel h2{font-size:23px;}
+  .panel .sub{font-size:12.5px;}
+  .map-hero{max-height:34dvh;}
+  .map-hero-name{font-size:26px;}
+  .map-row img{width:76px;}
+  .tt-thumb{width:80px;}
+  .mode-card .mode-img{max-height:150px;}
+  .set-tabs{gap:5px;padding:5px;}
+  .set-tab{flex:1 1 29%;min-height:44px;padding:7px 4px;font-size:11px;}
+  .set-row{padding:7px 12px;margin-top:6px;gap:10px;}
+  .set-row label{flex:1 1 100%;font-size:14px;}
+  .set-graphics-row{grid-template-columns:1fr;gap:7px;}
+  .seg{flex-wrap:wrap;}
+  .seg button{min-height:44px;min-width:44px;}
+  #hud-mission{max-width:44vw;font-size:12.5px;}
+  #hud-objective{max-width:44vw;}
+  #hud-weather{max-width:72vw;}
+}
+
+/* v1.9.0 coordinator eye-check fixes: no wide letterbox bars on hub cards,
+   sound prompt never covers the driving buttons on a phone. */
+.hub-card img{width:min(100%,208px);margin-inline:auto;}
+@media (orientation:landscape) and (max-height:500px){
+  .hub-card img{width:min(100%,150px);}
+  #sound-prompt{top:calc(8px + var(--safe-t));font-size:12.5px;padding:7px 12px;max-width:38vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+}
+
+/* v1.9.0 audit fixes: garage panel really is phone-narrow (later cascade
+   had widened it to 380px); touch Nitro is one control — the card above
+   the pedals is just the charge meter, its duplicate button hides. */
+@media (orientation:landscape) and (max-height:500px){
+  .g-panel{width:min(300px,42vw);}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){
+  #hud-nitro #btn-nitro{display:none;}
+  #hud-nitro{padding:6px 8px;}
+}
