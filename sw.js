@@ -4,7 +4,7 @@
 // activate. Navigation requests are network-first (fresh HTML when online,
 // cached shell when offline); same-origin static assets are cache-first
 // with a network refresh in the background.
-const APP_VERSION = '1.9.0'; // v1.9.0: phone performance + dynamic world
+const APP_VERSION = '1.9.1'; // v1.9.1: ground-clip fix + soft driving sound
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.

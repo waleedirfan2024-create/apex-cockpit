@@ -22,7 +22,7 @@ import { ICON_CAMERA, ICON_EYE, ICON_SOUND_ON, ICON_SOUND_OFF, ICON_GIFT, ICON_P
 import { t, setLanguage, getLanguage, applyI18n, i18nCoverage } from './js/i18n.js';
 import { initMusic } from './js/music.js';
 import { rnd, pick, hashStr, srand, fmtTime } from './js/utils.js';
-import { initEffects, setAmbientVisible, ambientVisible, setAmbientStyle, setAmbientDensity, setAmbientBaseY, updateEffects, burstAt, burstActive } from './js/effects.js';
+import { initEffects, setAmbientVisible, ambientVisible, setAmbientStyle, setAmbientDensity, setAmbientBaseY, updateEffects, burstAt, burstActive, particleState } from './js/effects.js';
 import { createWeatherDirector, weatherAllowed, WEATHER_DEFS } from './js/weather.js';
 import { createHillField } from './js/hills.js';
 import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from './js/world-events.js'; // v1.9.0 world director
@@ -1521,9 +1521,18 @@ const terrainBumpTex = canvasTex(256, 256, (g, w, h) => {
   }
 }, { repeat: [14, 5] });
 
-// Static far ground (fog + terrain hide its edge). Colour follows the map.
-// Task C: its height follows the player's road height (update()), so the
-// plane never slices through a dip or floats under a crest.
+// Far ground (fog + terrain hide its edge). Colour follows the map.
+// v1.9.1 BUG FIX (Waleed, real phone: "the ground comes in front"):
+// this used to be ONE FLAT plane whose height followed only three
+// sampled road heights (car / 40 m behind / 60 m ahead) minus 0.3 m.
+// On a crest the road 100-200 m ahead dips metres below that plane,
+// so the sheet sliced across the descending road and covered it
+// (simulated worst case: 9.38 m above the road on Desert, 5-6.5 m on
+// Snow/Forest/Highway). It is now a subdivided ribbon whose rows
+// follow the actual road-height profile along its whole length,
+// always below the road and below the side-terrain valleys, so it
+// can never cover the road, the car or the view. Same single draw
+// call (+~250 triangles); rows refresh only after 0.5 m of travel.
 // v1.8 Phase 1 PBR conventions (shared materials; Phase 2/3 apply the same
 // ladder): matte terrain/props roughness 0.85-1.0, metalness 0,
 // envMapIntensity 0.25-0.4; painted/metal props roughness 0.3-0.5,
@@ -1531,8 +1540,76 @@ const terrainBumpTex = canvasTex(256, 256, (g, w, h) => {
 // 1.2-1.7. envMapIntensity is the main anti-plastic lever with the PMREM
 // sky env — matte surfaces still need a little sky bounce.
 const farGroundMat = new THREE.MeshStandardMaterial({ color: currentMap.ground, bumpMap: terrainBumpTex, bumpScale: 1.4, roughness: 1, metalness: 0, envMapIntensity: 0.22 });
-const farGround = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), farGroundMat);
-farGround.rotation.x = -Math.PI / 2; farGround.position.y = -0.05; farGround.receiveShadow = true; scene.add(farGround);
+const farGroundGeo = new THREE.PlaneGeometry(1400, 1400, 1, 128);
+farGroundGeo.rotateX(-Math.PI / 2); // local z = along-road, y = up
+const farGround = new THREE.Mesh(farGroundGeo, farGroundMat);
+farGround.receiveShadow = true;
+farGround.frustumCulled = false; // rows displace; never cull the horizon
+scene.add(farGround);
+let farGroundLastDist = Infinity, farGroundLastMap = '';
+let farRoadStrip = null; // v1.9.1: road continuation to the horizon (created with roadMat)
+const farGroundRows = []; // {z, y} per ribbon row, for groundState()
+function farGroundOffset() {
+  // Below the road AND below the deepest side-terrain valley
+  // (terrainHeight dips to about base - 0.25*amp): amp*0.28 + 0.25
+  // keeps >=0.24 m clearance everywhere; flat City keeps its -0.05.
+  const amp = currentMap.terrain.amp;
+  return amp > 0 ? amp * 0.28 + 0.25 : 0.05;
+}
+function updateFarGround(force = false) {
+  if (!force && currentMap.id === farGroundLastMap
+      && Math.abs(hillDist - farGroundLastDist) < 0.5) return;
+  farGroundLastDist = hillDist; farGroundLastMap = currentMap.id;
+  const off = farGroundOffset();
+  const pos = farGroundGeo.attributes.position;
+  farGroundRows.length = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    const y = roadHeightAtZ(z) - off;
+    pos.setY(i, y);
+    if (i % 2 === 0) farGroundRows.push({ z, y }); // 2 verts per row
+  }
+  pos.needsUpdate = true;
+  farGroundGeo.computeVertexNormals();
+  if (farRoadStrip) { // v1.9.1: strip rows follow the same profile
+    const sp = farRoadStrip.geometry.attributes.position;
+    for (let i = 0; i < sp.count; i++) sp.setY(i, roadHeightAtZ(farRoadStrip.position.z + sp.getZ(i)) - 0.03);
+    sp.needsUpdate = true;
+    farRoadStrip.geometry.computeVertexNormals();
+  }
+}
+updateFarGround(true);
+// v1.9.1 read-only probe: worst far-ground-over-road clearance over
+// the visible road (z +60..-460, ribbon interpolated between rows)
+// plus the worst segment-terrain vertex over the road corridor.
+function groundState() {
+  let maxOver = -Infinity, worstZ = 0;
+  const rows = farGroundRows;
+  for (let z = 60; z >= -460; z -= 5) {
+    let y = rows.length ? rows[rows.length - 1].y : 0;
+    for (let i = 0; i + 1 < rows.length; i++) {
+      if (z >= rows[i].z && z <= rows[i + 1].z) { // rows ascend in z
+        const t = (z - rows[i].z) / Math.max(0.001, rows[i + 1].z - rows[i].z);
+        y = rows[i].y + (rows[i + 1].y - rows[i].y) * t;
+        break;
+      }
+    }
+    const over = y - roadHeightAtZ(z);
+    if (over > maxOver) { maxOver = over; worstZ = z; }
+  }
+  let terrainOver = -Infinity;
+  for (const seg of segments) {
+    const tp = seg.userData.terrain.geometry.attributes.position;
+    for (let i = 0; i < tp.count; i++) {
+      if (Math.abs(tp.getX(i)) > 6.2) continue;
+      const over = tp.getY(i) - roadHeightAtZ(seg.position.z + tp.getZ(i));
+      if (over > terrainOver) terrainOver = over;
+    }
+  }
+  return { map: currentMap.id, offset: +farGroundOffset().toFixed(2),
+    maxOverRoad: +maxOver.toFixed(3), worstZ,
+    terrainOverRoad: +terrainOver.toFixed(3), rows: rows.length };
+}
 
 // ================= WORLD =================
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1651,6 +1728,7 @@ function displaceTerrain(mesh, segZ, amp) {
   }
   pos.needsUpdate = true;
   mesh.geometry.computeVertexNormals();
+  mesh.geometry.computeBoundingSphere(); // v1.9.1: displaced bounds
   const col = mesh.geometry.attributes.color, nor = mesh.geometry.attributes.normal;
   // v1.8 Phase 2a: macro vertex tint (dry/lush, warm/cool patches at
   // ~30 m scale) multiplied by the baked AO — breaks the ground-texture
@@ -3324,7 +3402,7 @@ const rainPos = new Float32Array(RAIN_N * 3);
 for (let i = 0; i < RAIN_N; i++) {
   rainPos[i * 3] = rnd(-25, 25);
   rainPos[i * 3 + 1] = rnd(0, 28);
-  rainPos[i * 3 + 2] = rnd(-30, 20);
+  rainPos[i * 3 + 2] = rnd(-34, -6); // v1.9.1: group sits at camera.z-8, so drops stay >=14 m ahead of the lens (was up to 12 m behind it: giant blurry streaks)
 }
 rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
 const streakTex = canvasTex(16, 64, (g, w, h) => {
@@ -3334,7 +3412,7 @@ const streakTex = canvasTex(16, 64, (g, w, h) => {
   gr.addColorStop(1, 'rgba(190,215,235,0)');
   g.fillStyle = gr; g.fillRect(6, 0, 4, h);
 });
-const rainMat = new THREE.PointsMaterial({ color: 0xbfd4e8, size: 1.6, map: streakTex, transparent: true, opacity: 0.5, depthWrite: false });
+const rainMat = new THREE.PointsMaterial({ color: 0xbfd4e8, size: 1.15, /* v1.9.1: was 1.6 */ map: streakTex, transparent: true, opacity: 0.5, depthWrite: false });
 const rainGroup = new THREE.Group();
 const rainPoints = new THREE.Points(rainGeo, rainMat);
 rainPoints.frustumCulled = false;
@@ -3933,6 +4011,23 @@ const roadRoughTex = canvasTex(256, 256, (g, w, h) => {
 // relief under the sun/headlights). Wet-rain sheen still comes from
 // setRoadWet() roughness/env values — bump only breaks the reflection up.
 const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughnessMap: roadRoughTex, bumpMap: roadRoughTex, bumpScale: 0.6, roughness: 0.9, metalness: 0.08, envMapIntensity: 0.5 });
+// v1.9.1 far road strip: one draw call of road from z-380 to the
+// horizon, draped on the hill profile, so the road never visibly
+// ends/pops where segments recycle or fog-cull (downhill sight-lines
+// showed the far road piece appearing/disappearing). Sits 3 cm under
+// segment roads where they overlap.
+{
+  const stripGeo = new THREE.PlaneGeometry(ROAD_HALF * 2, 360, 1, 72);
+  stripGeo.rotateX(-Math.PI / 2);
+  const uv = stripGeo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 9);
+  farRoadStrip = new THREE.Mesh(stripGeo, roadMat);
+  farRoadStrip.position.z = -560;
+  farRoadStrip.frustumCulled = false;
+  farRoadStrip.receiveShadow = false;
+  scene.add(farRoadStrip);
+  updateFarGround(true);
+}
 // Redesign Phase E: per-map road FINISH (visual only — grip lives in
 // SURFACE_GRIP and is untouched). The sample's wet sunset street is the
 // bar for the city, so city asphalt keeps a permanent wet-look sheen
@@ -4308,24 +4403,38 @@ function makeSegment() {
   const patchGeo = new THREE.PlaneGeometry(1, 1, 1, 8);
   patchGeo.rotateX(-Math.PI / 2);
   const patch = new THREE.Mesh(patchGeo, sandPatchMat);
-  patch.position.y = 0.02; patch.visible = false; patch.receiveShadow = true;
+  patch.position.y = 0.02; patch.visible = false; patch.receiveShadow = true; patch.renderOrder = 1; // v1.9.1 feathered alpha
   seg.add(patch); seg.userData.patch = patch;
   seg.userData.surface = 'asphalt'; seg.userData.patchX0 = -6; seg.userData.patchX1 = 6;
   scene.add(seg);
   return seg;
 }
 // Loose-surface patch materials (canvas noise, not flat colour).
-const sandPatchMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => {
+function featherPatch(g, w, h) { // v1.9.1: melt patch edges into the road
+  g.globalCompositeOperation = 'destination-out';
+  const fx = g.createLinearGradient(0, 0, w, 0);
+  fx.addColorStop(0, 'rgba(0,0,0,1)'); fx.addColorStop(0.22, 'rgba(0,0,0,0)');
+  fx.addColorStop(0.78, 'rgba(0,0,0,0)'); fx.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = fx; g.fillRect(0, 0, w, h);
+  const fy = g.createLinearGradient(0, 0, 0, h);
+  fy.addColorStop(0, 'rgba(0,0,0,1)'); fy.addColorStop(0.18, 'rgba(0,0,0,0)');
+  fy.addColorStop(0.82, 'rgba(0,0,0,0)'); fy.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = fy; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+}
+const sandPatchMat = new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#d9a86c'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 600; i++) { g.fillStyle = `rgba(${150 + Math.random() * 70 | 0},${110 + Math.random() * 50 | 0},60,${0.10 + Math.random() * 0.18})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  for (let i = 0; i < 5200; i++) { g.fillStyle = `rgba(${150 + Math.random() * 70 | 0},${110 + Math.random() * 50 | 0},60,${0.10 + Math.random() * 0.18})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
   g.strokeStyle = 'rgba(120,85,40,.12)';
-  for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(0, Math.random() * h); g.bezierCurveTo(w * 0.3, Math.random() * h, w * 0.7, Math.random() * h, w, Math.random() * h); g.stroke(); }
-}, { repeat: [1, 3] }), roughness: 1, envMapIntensity: 0.2 });
+  for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(0, Math.random() * h); g.bezierCurveTo(w * 0.3, Math.random() * h, w * 0.7, Math.random() * h, w, Math.random() * h); g.stroke(); }
+  featherPatch(g, w, h);
+}), transparent: true, depthWrite: false, roughness: 1, envMapIntensity: 0.2 });
 const dirtPatchMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = '#5a4632'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(${40 + Math.random() * 80 | 0},${28 + Math.random() * 55 | 0},18,${0.25 + Math.random() * 0.4})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
   for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(180,120,40,.5)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
-}, { repeat: [1, 3] }), roughness: 1, envMapIntensity: 0.2 });
+  featherPatch(g, w, h);
+}), transparent: true, depthWrite: false, roughness: 1, envMapIntensity: 0.2 });
 const icePatchMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = '#cfe4f2'; g.fillRect(0, 0, w, h);
   // Phase E: pale blue veins under the surface so the patch reads as ice, not paint.
@@ -4341,7 +4450,8 @@ const icePatchMat = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g
   g.strokeStyle = 'rgba(90,130,170,.55)'; g.lineWidth = 1;
   for (let i = 0; i < 6; i++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let j = 0; j < 3; j++) { x += rnd(-24, 24); y += rnd(6, 22); g.lineTo(x, y); } g.stroke(); }
   for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.4})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-}, { repeat: [1, 2] }), color: 0xaecbe4, roughness: 0.05, metalness: 0.15, envMapIntensity: 1.7, emissive: 0x1e5a8a, emissiveIntensity: 0.16 }); // v1.8 Phase 2a: tinted so the sheet reads as ice, not a white slab in fog // Task H: blue shimmer (pulsed in applyWeatherVisuals)
+  featherPatch(g, w, h);
+}), transparent: true, depthWrite: false, color: 0xaecbe4, roughness: 0.05, metalness: 0.15, envMapIntensity: 1.7, emissive: 0x1e5a8a, emissiveIntensity: 0.16 }); // v1.8 Phase 2a: tinted so the sheet reads as ice, not a white slab in fog // Task H: blue shimmer (pulsed in applyWeatherVisuals)
 const barrierMat = new THREE.MeshStandardMaterial({ color: 0xd8542e, roughness: 0.7 });
 const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.7 });
 function clearScenery(seg) {
@@ -4480,6 +4590,11 @@ function bendSegment(seg) {
   }
   const patch = seg.userData.patch;
   bend(patch, 0, patch.scale.z, patch.position.z); // mesh y = 0.02 lifts it off the road
+  // v1.9.1: bent geometry needs fresh culling bounds, else a raised
+  // segment can frustum-cull while still on screen at a crest.
+  seg.userData.road.geometry.computeBoundingSphere();
+  patch.geometry.computeBoundingSphere();
+  for (const w of seg.userData.walks) w.geometry.computeBoundingSphere();
 }
 
 // ---------- Phase 6 (R-42): roadside life (vertex-colour, merged like the trees) ----------
@@ -5064,7 +5179,7 @@ function populateDesert(seg) {
   const sandy = Math.random() < sandChance;
   seg.userData.surface = sandy ? 'sand' : 'desertroad';
   // Sand blown across part of the road (asphalt edges stay visible).
-  setPatch(seg, sandy ? 'sand' : null, rnd(9, 11), 39, rnd(-1, 1));
+  setPatch(seg, sandy ? 'sand' : null, rnd(6.5, 8.5), rnd(20, 30), rnd(-1.5, 1.5), rnd(-5, 5)); // v1.9.1: was 9-11 x 39 full-road sheet
   const amp = currentMap.terrain.amp;
   const clutter = clutterBuilder(seg);
   // Dune crests: large smooth wind-shaped mounds layered beside the road.
@@ -5073,7 +5188,11 @@ function populateDesert(seg) {
     const nD = 2 + ((Math.random() * 2) | 0); // Redesign Phase E: was 1–2, now 2–3 per side
     for (let i = 0; i < nD; i++) {
       const x = s * rnd(14, 52), z = rnd(-19, 19);
-      const size = Math.min(1, (Math.abs(x) - 9.5) / 18);
+      // v1.9.1: cap by worst-case mound extent (r 10 x sx 1.8 x scale
+      // 1.15 = 20.7 m half-width at size 1) so the dune edge always
+      // stays beyond x=10.8 — clear of road AND shoulder at any
+      // rotation (old cap let it reach x=6.8).
+      const size = Math.max(0.12, Math.min(1, (Math.abs(x) - 10.8) / 21));
       clutter.add(makeDune(size), x, terrainHeight(x, seg.position.z + z, amp) - 0.4, z);
     }
   }
@@ -5141,13 +5260,16 @@ function populateSnow(seg) {
   // Plough banks: lumpy drift clusters edging the road (not flat slabs).
   for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
     const dz2 = rnd(-18, 18);
-    clutter.add(makeSnowDrift(rnd(4, 7)), s * 8.0, roadHeightAtZ(seg.position.z + dz2), dz2); // clear of the road edge
+    // v1.9.1: rotate the bank to run ALONG the road (it was built
+    // lengthwise across it — a 7 m bank at x=8 reached x=3.7, into
+    // the outer lane). At x=8.4 rotated it reaches only x=6.93.
+    clutter.add(makeSnowDrift(rnd(4, 7)), s * 8.4, roadHeightAtZ(seg.position.z + dz2), dz2, Math.PI / 2);
   }
   // Extra drifts further out.
   for (const s of [-1, 1]) {
     if (Math.random() < 0.7) { // Redesign Phase E: was 0.5 — more drift banks edging the road
       const x = s * rnd(12, 30), z = rnd(-18, 18);
-      clutter.add(makeSnowDrift(rnd(3, 6)), x, terrainHeight(x, seg.position.z + z, amp) - 0.2, z);
+      clutter.add(makeSnowDrift(rnd(3, 6)), x, terrainHeight(x, seg.position.z + z, amp) - 0.2, z, Math.PI / 2); // v1.9.1: along-road, like the plough banks
     }
   }
   // Snow-covered pines, four forms, never the same variant twice in a row.
@@ -5202,7 +5324,7 @@ function populateForest(seg) {
   const dirtChance = currentMap.loose.chance + difficultyPatchAdd + (hC < hAvg - 0.8 ? 0.28 : hC > hAvg + 0.8 ? -0.14 : 0);
   const dirty = Math.random() < dirtChance;
   seg.userData.surface = dirty ? 'dirt' : 'forestroad';
-  setPatch(seg, dirty ? 'dirt' : null, rnd(10, 12), rnd(16, 32), rnd(-0.5, 0.5), rnd(-6, 6));
+  setPatch(seg, dirty ? 'dirt' : null, rnd(7, 9), rnd(16, 28), rnd(-1, 1), rnd(-6, 6)); // v1.9.1: was 10-12 wide
   const amp = currentMap.terrain.amp;
   const clutter = clutterBuilder(seg);
   // Fallen leaves scattered on the road.
@@ -5384,13 +5506,20 @@ function populateHighway(seg) {
 // sprite additionally culls beyond 210 m (a soft halo that far away
 // is sub-pixel through the fog).
 function updateSegmentVisibility() {
-  const limit = -(scene.fog.far + SEG_LEN / 2);
+  // v1.9.1: clutter follows the segment limit; hill maps get a
+  // +60 m margin (nearest edge 40 m past 100% fog) because downhill
+  // sight-lines silhouette the far piece against the sky. Before,
+  // far-detail clutter hid at 80% of fog range — measured popping
+  // in/out at only 58-76% fog on Desert/Forest, exactly Waleed's
+  // downhill "piece of road shows, then suddenly disappears".
+  // Flat City keeps the old limit (no sight-line, saves ~40 calls).
+  const limit = -(scene.fog.far + (currentMap.terrain.amp > 0 ? SEG_LEN * 1.5 : SEG_LEN / 2));
   // v1.8 Phase 7: far-detail LOD (see clutterBuilder). At 80% of fog
   // range the clutter is ~70% fog colour; hiding it there saves the
   // merged-prop tris/calls of the farthest segments with no readable
   // pop. Weather fog only ever shrinks fog.far, which shrinks the
   // detail range inside the fog, never outside it.
-  const detailLimit = -Math.min(340, Math.max(220, scene.fog.far * 0.8));
+  const detailLimit = limit; // v1.9.1: was 80% of fog range — visible pop
   for (const seg of segments) {
     const v = seg.position.z > limit;
     if (seg.visible !== v) seg.visible = v;
@@ -6162,7 +6291,7 @@ const TRAFFIC_FILES = ['sedan', 'taxi', 'van', 'suv', 'truck', 'police'];
 // main.js, css, Latin fonts) is already loaded by the time this module runs,
 // so it counts as done from the start; each GLB adds its real on-disk size
 // as the LoadingManager finishes it. Sizes are exact bytes (stat, 2026-11-30).
-const SHELL_BYTES = 670681 + 846789 + 216210 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-13, v1.9.0; update if main.js/css change)
+const SHELL_BYTES = 670681 + 858246 + 216671 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-13, v1.9.1; update if main.js/css change)
 const GLB_BYTES = {
   'assets/traffic/sedan.glb': 172216, 'assets/traffic/taxi.glb': 175608, 'assets/traffic/van.glb': 175664,
   'assets/traffic/suv.glb': 207572, 'assets/traffic/truck.glb': 176360, 'assets/traffic/police.glb': 195336,
@@ -7553,25 +7682,62 @@ addEventListener('deviceorientation', e => {
 // a user gesture, as browsers require.
 let AC = null, masterGain, engineBus, sfxBus, musicBus, ambBus, uiBus;
 let musicCtl = null; // Phase 6 (R-41): dynamic music controller (js/music.js)
-let engOsc, engOsc2, engFilter, engGain, engGain2;
+let engOsc, engOsc2, engFilter, engFilter2, engGain, engGain2, masterLimiter;
 let noiseBuf = null, ambSrc, ambFilter, ambGain, ambOsc, ambOscGain, ambLfo, ambLfoGain;
 let screechSrc, screechFilter, screechGain, trafficOsc, trafficGain;
 let wxSrc, wxFilter, wxGain, wxLfo, wxLfoGain; // Weather Director audio bed (wind howl / rain / rumble)
 let muted = false, userGestured = false, birdTimer = 5;
 const ENGINE_TONE = { pocket_rocket: 1.0, metro_cruiser: 1.08, trail_titan: 0.85, solar_fang: 1.4, storm: 1.32 };
-// Phase F: per-car engine character — each car's engine sounds distinct:
-// wave + filter base follow the car's real stats (the Storm/Solar Fang
-// are high-revving, the Trail Titan is a low square-wave rumble).
+// Per-car engine character — each car still sounds distinct (tone +
+// filter base follow its stats), but v1.9.1 replaced the sound itself:
+// Waleed reported the old sawtooth+square engine hurt his head. Every
+// car now uses the same soft limited-harmonic waveform (see
+// initAudio); only pitch/filter character differs, compressed so the
+// high-revving cars stay pleasant on a phone speaker.
 const ENGINE_PROFILE = {
-  pocket_rocket: { tone: 1.0, wave: 'sawtooth', filter: 400 },
-  metro_cruiser: { tone: 1.08, wave: 'sawtooth', filter: 520 },
-  trail_titan: { tone: 0.85, wave: 'square', filter: 320 },
-  solar_fang: { tone: 1.4, wave: 'sawtooth', filter: 700 },
-  storm: { tone: 1.32, wave: 'triangle', filter: 620 },
+  pocket_rocket: { tone: 1.0, wave: 'soft', filter: 300 },
+  metro_cruiser: { tone: 1.04, wave: 'soft', filter: 340 },
+  trail_titan: { tone: 0.9, wave: 'soft', filter: 240 },
+  solar_fang: { tone: 1.18, wave: 'soft', filter: 420 },
+  storm: { tone: 1.13, wave: 'soft', filter: 390 },
 };
+// v1.9.1 pure engine model (also the verification probe): pitch,
+// filter and gains are capped so no speed/RPM/load combination can
+// produce the old piercing drone. Fundamental <= ~250 Hz, lowpass
+// <= ~1 kHz with no resonance peak, gains about half the old sum.
+function engineModel(kmh, slope = 0, carId = null, driving = true) {
+  const prof = engineProfile(carId || 'pocket_rocket');
+  const load = Math.max(-0.3, Math.min(0.4, (slope || 0) * 4)); // uphill strain
+  const freq = Math.min(260, (42 + Math.max(0, kmh) * 0.72) * prof.tone * (1 + load * 0.10));
+  const speedRatio = Math.max(0, Math.min(1, kmh / 220));
+  return {
+    wave: 'soft', tone: prof.tone,
+    freq: +freq.toFixed(1), subFreq: +(freq * 0.5).toFixed(1),
+    filterFreq: Math.round(Math.min(1000, prof.filter + Math.max(0, kmh) * 2.6 + load * 140)),
+    filterQ: 0.55,
+    gain: driving ? +(0.014 + speedRatio * 0.016).toFixed(4) : 0,
+    subGain: driving ? +(0.010 + speedRatio * 0.010).toFixed(4) : 0,
+  };
+}
+function engineAudioState() {
+  return {
+    hasAudio: !!AC, wave: 'soft',
+    freq: engOsc ? +engOsc.frequency.value.toFixed(1) : null,
+    subFreq: engOsc2 ? +engOsc2.frequency.value.toFixed(1) : null,
+    filterFreq: engFilter ? Math.round(engFilter.frequency.value) : null,
+    filterQ: engFilter ? engFilter.Q.value : null,
+    gain: engGain ? +engGain.gain.value.toFixed(4) : null,
+    subGain: engGain2 ? +engGain2.gain.value.toFixed(4) : null,
+    screechFreq: screechFilter ? Math.round(screechFilter.frequency.value) : null,
+    screechQ: screechFilter ? screechFilter.Q.value : null,
+    screechGain: screechGain ? +screechGain.gain.value.toFixed(4) : null,
+    limiter: !!masterLimiter,
+    model: engineModel(G.kmh, G.slope, currentCar.id, G.state === 'playing'),
+  };
+}
 function engineProfile(carId) { return ENGINE_PROFILE[carId] || ENGINE_PROFILE.pocket_rocket; }
 // Phase F: gear-shift sound — a short pitch dip on every upshift.
-function gearShiftSound() { blip(220, 140, 0.12, 'sawtooth', 0.08); }
+function gearShiftSound() { blip(190, 130, 0.12, 'triangle', 0.045); } // v1.9.1: soft, was sawtooth
 // Phase 6 (R-41): muted-safe start — no audio plays until the first tap/key.
 // The first gesture both unlocks the AudioContext and dismisses the
 // "Tap for sound" prompt.
@@ -7591,7 +7757,14 @@ function initAudio() {
   if (AC || !userGestured) return; // browsers block AudioContext without a gesture
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
-    masterGain = AC.createGain(); masterGain.connect(AC.destination);
+    // v1.9.1: gentle master limiter so engine+music+effects stacking
+    // can never peak into harshness on a phone speaker.
+    masterLimiter = AC.createDynamicsCompressor();
+    masterLimiter.threshold.value = -18; masterLimiter.knee.value = 18;
+    masterLimiter.ratio.value = 4; masterLimiter.attack.value = 0.004;
+    masterLimiter.release.value = 0.24;
+    masterLimiter.connect(AC.destination);
+    masterGain = AC.createGain(); masterGain.connect(masterLimiter);
     engineBus = AC.createGain(); engineBus.connect(masterGain);
     sfxBus = AC.createGain(); sfxBus.connect(masterGain);
     musicBus = AC.createGain(); musicBus.connect(masterGain);
@@ -7602,20 +7775,28 @@ function initAudio() {
     ambBus = AC.createGain(); ambBus.connect(masterGain);
     uiBus = AC.createGain(); uiBus.connect(masterGain);
     noiseBuf = makeNoiseBuffer();
-    // engine: saw + sub square through a lowpass; pitch follows speed/RPM,
-    // scaled by the car's character (see ENGINE_TONE).
-    engOsc = AC.createOscillator(); engOsc.type = 'sawtooth'; engOsc.frequency.value = 55;
-    engOsc2 = AC.createOscillator(); engOsc2.type = 'square'; engOsc2.frequency.value = 27;
-    engFilter = AC.createBiquadFilter(); engFilter.type = 'lowpass'; engFilter.frequency.value = 400; engFilter.Q.value = 1.2;
+    // Engine v1.9.1 (soft redesign — the old saw+square drone hurt
+    // Waleed's head): limited-harmonic waveform (fundamental + gentle
+    // 2nd/3rd/4th, nothing above) + sine sub, each with its own gain,
+    // through TWO lowpass stages in series (24 dB/oct, Q 0.55 = no
+    // resonance peak). Pitch/filter/gain caps live in engineModel().
+    engOsc = AC.createOscillator();
+    const softWave = AC.createPeriodicWave(
+      new Float32Array([0, 0, 0, 0, 0]),
+      new Float32Array([0, 1, 0.42, 0.16, 0.05]));
+    engOsc.setPeriodicWave(softWave); engOsc.frequency.value = 44;
+    engOsc2 = AC.createOscillator(); engOsc2.type = 'sine'; engOsc2.frequency.value = 22;
+    engFilter = AC.createBiquadFilter(); engFilter.type = 'lowpass'; engFilter.frequency.value = 300; engFilter.Q.value = 0.55;
+    engFilter2 = AC.createBiquadFilter(); engFilter2.type = 'lowpass'; engFilter2.frequency.value = 300; engFilter2.Q.value = 0.55;
     engGain = AC.createGain(); engGain.gain.value = 0;
     engGain2 = AC.createGain(); engGain2.gain.value = 0;
-    engOsc.connect(engFilter); engOsc2.connect(engFilter);
-    engFilter.connect(engGain); engGain.connect(engineBus);
-    engFilter.connect(engGain2); engGain2.connect(engineBus);
+    engOsc.connect(engGain); engGain.connect(engFilter);
+    engOsc2.connect(engGain2); engGain2.connect(engFilter);
+    engFilter.connect(engFilter2); engFilter2.connect(engineBus);
     engOsc.start(); engOsc2.start();
     // braking screech: looped noise through a high bandpass, gain driven per frame
     screechSrc = AC.createBufferSource(); screechSrc.buffer = noiseBuf; screechSrc.loop = true;
-    screechFilter = AC.createBiquadFilter(); screechFilter.type = 'bandpass'; screechFilter.frequency.value = 2600; screechFilter.Q.value = 1.5;
+    screechFilter = AC.createBiquadFilter(); screechFilter.type = 'bandpass'; screechFilter.frequency.value = 1500; screechFilter.Q.value = 0.8; // v1.9.1: was 2600 Hz Q1.5 (piercing)
     screechGain = AC.createGain(); screechGain.gain.value = 0;
     screechSrc.connect(screechFilter); screechFilter.connect(screechGain); screechGain.connect(sfxBus);
     screechSrc.start();
@@ -7664,12 +7845,12 @@ function resumeAudio() {
 addEventListener('pointerdown', resumeAudio);
 addEventListener('keydown', resumeAudio);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeAudio(); });
-const AMBIENCE = {
-  city: { filter: 240, gain: 0.045, osc: 55, oscGain: 0.03 },
-  desert: { filter: 600, gain: 0.06, osc: 0, oscGain: 0 },
-  snow: { filter: 900, gain: 0.065, osc: 0, oscGain: 0 },
-  forest: { filter: 1200, gain: 0.03, osc: 0, oscGain: 0 },
-  highway: { filter: 300, gain: 0.04, osc: 48, oscGain: 0.045 },
+const AMBIENCE = { // v1.9.1: wind/hum beds softened with the engine
+  city: { filter: 220, gain: 0.032, osc: 55, oscGain: 0.018 },
+  desert: { filter: 460, gain: 0.034, osc: 0, oscGain: 0 },
+  snow: { filter: 620, gain: 0.038, osc: 0, oscGain: 0 },
+  forest: { filter: 850, gain: 0.02, osc: 0, oscGain: 0 },
+  highway: { filter: 260, gain: 0.03, osc: 48, oscGain: 0.026 },
 };
 function setAmbience(mapId) {
   if (!AC) return;
@@ -7704,10 +7885,10 @@ function whoosh() {
   if (!AC || muted) return;
   const src = AC.createBufferSource(); src.buffer = noiseBuf;
   const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
-  f.frequency.setValueAtTime(500, AC.currentTime);
-  f.frequency.exponentialRampToValueAtTime(2600, AC.currentTime + 0.28);
+  f.frequency.setValueAtTime(420, AC.currentTime);
+  f.frequency.exponentialRampToValueAtTime(1350, AC.currentTime + 0.28); // v1.9.1: was 2600
   const g = AC.createGain();
-  g.gain.setValueAtTime(0.22, AC.currentTime);
+  g.gain.setValueAtTime(0.10, AC.currentTime); // v1.9.1: was 0.22
   g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.3);
   src.connect(f); f.connect(g); g.connect(sfxBus); src.start(); src.stop(AC.currentTime + 0.32);
 }
@@ -7723,7 +7904,7 @@ function thunderSound() {
   const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 140;
   const g = AC.createGain();
   g.gain.setValueAtTime(0.0001, AC.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.16, AC.currentTime + 0.35);
+  g.gain.exponentialRampToValueAtTime(0.11, AC.currentTime + 0.35); // v1.9.1 softened
   g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 1.8);
   src.connect(f); f.connect(g); g.connect(ambBus);
   src.start(); src.stop(AC.currentTime + 1.9);
@@ -7733,27 +7914,26 @@ function crashSound() {
   const len = AC.sampleRate * 0.4, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const src = AC.createBufferSource(); src.buffer = buf;
-  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
-  const g = AC.createGain(); g.gain.value = 0.5;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
+  const g = AC.createGain(); g.gain.value = 0.32; // v1.9.1: was 0.5
   src.connect(f); f.connect(g); g.connect(sfxBus); src.start();
-  blip(160, 40, 0.5, 'sine', 0.4);
+  blip(150, 42, 0.5, 'sine', 0.26); // v1.9.1: was 0.4
 }
 function updateAudio(dt = 1 / 60) {
   if (!AC) return;
   const driving = G.state === 'playing';
   // Phase F: per-car engine character (wave + filter base from the car's
   // real profile, not just the pitch multiplier).
-  const prof = engineProfile(currentCar.id);
-  if (engOsc.type !== prof.wave) engOsc.type = prof.wave;
-  const tone = prof.tone;
-  // Task C: engine note strains uphill, relaxes downhill.
-  const load = Math.max(-0.3, Math.min(0.4, (G.slope || 0) * 4));
-  const base = (55 + G.kmh * 1.15) * tone * (1 + load * 0.16);
-  engOsc.frequency.value = base;
-  engOsc2.frequency.value = base * 0.5;
-  engFilter.frequency.value = prof.filter + G.kmh * 9 + load * 320;
-  const eg = driving ? 0.035 + (G.kmh / stats.topKmh) * 0.035 : 0;
-  engGain.gain.value = eg; engGain2.gain.value = eg * 0.5;
+  // v1.9.1 soft engine: capped model + smoothed parameters (no
+  // zipper steps, no resonant peak, no piercing harmonics).
+  const em = engineModel(G.kmh, G.slope, currentCar.id, driving);
+  const at = AC.currentTime;
+  engOsc.frequency.setTargetAtTime(em.freq, at, 0.07);
+  engOsc2.frequency.setTargetAtTime(em.subFreq, at, 0.07);
+  engFilter.frequency.setTargetAtTime(em.filterFreq, at, 0.09);
+  if (engFilter2) engFilter2.frequency.setTargetAtTime(em.filterFreq, at, 0.09);
+  engGain.gain.setTargetAtTime(em.gain, at, 0.08);
+  engGain2.gain.setTargetAtTime(em.subGain, at, 0.08);
   // Phase F: tire squeal — braking hard at speed, or drifting. The band
   // is lower on loose surfaces (sand/ice/dirt squeal duller than asphalt).
   const braking = driving && (keyDown('brake') || input.brake) && G.kmh > 40;
@@ -7761,23 +7941,23 @@ function updateAudio(dt = 1 / 60) {
   // Snow-skid: braking hard in the fog bank / on ice slides with a
   // duller tyre-slide band than dry asphalt squeal.
   const snowSkid = braking && (weatherDirector.type === 'fogbank' || G.surface === 'ice' || G.surface === 'packedSnow');
-  screechFilter.frequency.value = snowSkid ? 900 : loose ? 1200 : 2600;
-  const squealTarget = driving && DRIFT.active ? (loose ? 0.05 : 0.08)
-    : braking ? 0.09 * (G.kmh / 200 + 0.4) : 0;
+  screechFilter.frequency.setTargetAtTime(snowSkid ? 720 : loose ? 950 : 1500, AC.currentTime, 0.06); // v1.9.1 softened bands
+  const squealTarget = driving && DRIFT.active ? (loose ? 0.02 : 0.03)
+    : braking ? Math.min(0.035, 0.028 * (G.kmh / 200 + 0.4)) : 0; // v1.9.1: ~1/3 old gain
   screechGain.gain.setTargetAtTime(squealTarget, AC.currentTime, 0.08);
   // Weather bed gain/filter follow the director (smooth setTargetAtTime
   // ramps, so audio never snaps either).
   if (wxGain) {
     const def = weatherDirector.def;
-    const target = (driving && def && def.audio !== 'none') ? def.audioGain * weatherDirector.intensity : 0;
+    const target = (driving && def && def.audio !== 'none') ? def.audioGain * 0.55 * weatherDirector.intensity : 0; // v1.9.1 softened weather bed
     wxGain.gain.setTargetAtTime(target, AC.currentTime, 0.4);
-    if (def && def.audioFreq) wxFilter.frequency.setTargetAtTime(def.audioFreq, AC.currentTime, 0.6);
-    wxLfoGain.gain.setTargetAtTime(weatherDirector.type === 'sandstorm' ? 160 * weatherDirector.intensity : 0, AC.currentTime, 0.6);
+    if (def && def.audioFreq) wxFilter.frequency.setTargetAtTime(Math.min(def.audioFreq, 1150), AC.currentTime, 0.6); // v1.9.1: rain hiss capped
+    wxLfoGain.gain.setTargetAtTime(weatherDirector.type === 'sandstorm' ? 90 * weatherDirector.intensity : 0, AC.currentTime, 0.6); // v1.9.1 gentler howl wobble
   }
   // traffic hum follows the nearest traffic car
   let nearest = Infinity;
   if (driving) for (const t of trafficPool) if (t.active) nearest = Math.min(nearest, Math.abs(t.z));
-  trafficGain.gain.setTargetAtTime(driving && nearest < 60 ? 0.05 * (1 - nearest / 60) : 0, AC.currentTime, 0.2);
+  trafficGain.gain.setTargetAtTime(driving && nearest < 60 ? 0.028 * (1 - nearest / 60) : 0, AC.currentTime, 0.2); // v1.9.1 softened
   // Phase 6 (R-41): dynamic music — calm menu loop, intensity rises with
   // speed + combo while driving. Music has its own mute + volume (see
   // applyVolumes: musicBus is separate from sfxBus).
@@ -7791,8 +7971,8 @@ function updateAudio(dt = 1 / 60) {
     // decrement ran fast at high fps and slow at low fps
     if (birdTimer <= 0) {
       birdTimer = 4 + Math.random() * 5;
-      blip(2400, 3200, 0.12, 'sine', 0.05, ambBus); // Phase D: birds are ambience, not music
-      setTimeout(() => blip(2800, 3600, 0.1, 'sine', 0.04, ambBus), 140);
+      blip(2100, 2700, 0.12, 'sine', 0.026, ambBus); // v1.9.1 softer birds
+      setTimeout(() => blip(2400, 3000, 0.1, 'sine', 0.02, ambBus), 140);
     }
   }
 }
@@ -7951,6 +8131,7 @@ function resetHillsForRun() {
   hillDist = 0;
   G.roadY = 0; G.slope = 0; G.gradeAccel = 0;
   for (const seg of segments) populateSegment(seg, true);
+  updateFarGround(true); // v1.9.1: ribbon re-drapes on the fresh profile
 }
 function showWeatherWarning() {
   const def = weatherDirector.def;
@@ -8078,7 +8259,7 @@ function applyWeatherVisuals(dt) {
   skyMat.uniforms.sunDisc.value = def ? 1 + (def.sunDisc - 1) * inten : 1;
   // Task F: fog colour blends toward the horizon colour so distant
   // scenery melts into the sky instead of ending in a fog-colour band.
-  scene.fog.color.lerp(skyMat.uniforms.hor.value, 0.3);
+  scene.fog.color.lerp(skyMat.uniforms.hor.value, 0.8); // v1.9.1: was 0.3 — fogged road silhouetted against sky, then popped when culled
   // Task F sun glow sprite follows the sun direction + weather disc.
   sunGlow.position.set(G.x + SUN_DIR.x * 620, G.roadY + SUN_DIR.y * 620, SUN_DIR.z * 620);
   sunGlow.material.color.copy(sun.color);
@@ -8358,7 +8539,7 @@ const fireflyPos = new Float32Array(FIREFLY_N * 3);
 const fireflyBase = new Float32Array(FIREFLY_N * 3);
 const fireflyPhase = new Float32Array(FIREFLY_N);
 for (let i = 0; i < FIREFLY_N; i++) {
-  fireflyBase[i * 3] = rnd(-14, 14); fireflyBase[i * 3 + 1] = rnd(0.5, 4); fireflyBase[i * 3 + 2] = rnd(-120, 10);
+  fireflyBase[i * 3] = rnd(-14, 14); fireflyBase[i * 3 + 1] = rnd(0.5, 4); fireflyBase[i * 3 + 2] = rnd(-120, -14); // v1.9.1: never at the lens
   fireflyPhase[i] = rnd(0, 6.28);
 }
 fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
@@ -8426,7 +8607,7 @@ function bankDrift() {
   const coins = Math.floor(DRIFT.score / 50);
   DRIFT.score = 0; DRIFT.banked += coins;
   earnRunCoins(coins); // Task D: drift coins count toward car unlocks
-  popup(`DRIFT +${coins} coins!`, true); blip(700, 1400, 0.2, 'sawtooth', 0.1);
+  popup(`DRIFT +${coins} coins!`, true); blip(620, 1050, 0.2, 'triangle', 0.06); // v1.9.1 soft
   refreshDriftHud();
   return coins;
 }
@@ -8442,8 +8623,8 @@ let honkCount = 0;
 function honk() {
   if (G.state !== 'playing') return { ok: false, reason: 'Not driving.' };
   initAudio(); honkCount++;
-  blip(660, 660, 0.18, 'square', 0.12);
-  setTimeout(() => blip(830, 830, 0.15, 'square', 0.10), 70);
+  blip(660, 660, 0.18, 'triangle', 0.08); // v1.9.1 soft (was square)
+  setTimeout(() => blip(830, 830, 0.15, 'triangle', 0.065), 70);
   showCaption('Honk!'); popup('HONK!', true);
   const deerReacted = extrasHonk(); // Task H: friendly deer hop
   const waveReacted = worldHonk(); // v1.9.0: wave-event people wave back
@@ -8485,11 +8666,11 @@ function tryNitro() {
   if (NITRO.cooldown > 0) { showToast(`Nitro cooling down — ${NITRO.cooldown.toFixed(1)} s left.`); refreshNitroHud(); return { ok: false, reason: 'cooling down' }; }
   if (NITRO.charge < 100) { showToast(`Nitro needs a full meter — ${Math.floor(NITRO.charge)}%. Near-misses fill it!`); return { ok: false, reason: 'not full' }; }
   NITRO.charge = 0; NITRO.active = 2.5; NITRO.cooldown = 5;
-  blip(1400, 2600, 0.5, 'sine', 0.12); // Phase F: turbo whistle on nitro
+  blip(850, 1450, 0.5, 'sine', 0.055); // v1.9.1: gentle turbo whistle (was 1400->2600 @0.12)
   save.stats.totalNitroUses = (save.stats.totalNitroUses || 0) + 1;
   addShake(0.14, 0.5); // R-39: nitro shake (off under Reduce Motion)
   if (!save.settings.reduceMotion) document.body.classList.add('nitro-on');
-  whoosh(); blip(200, 1200, 0.4, 'sawtooth', 0.15); vibrate(60);
+  whoosh(); blip(180, 720, 0.4, 'triangle', 0.08); vibrate(60); // v1.9.1 soft nitro
   showCaption('Nitro boost!');
   if (tutorialStep === 5) advanceTutorial();
   refreshNitroHud(); persistSave();
@@ -8628,7 +8809,7 @@ function worldSound(kind) {
   const now = performance.now();
   if (now - worldSoundAt < 3000) return; // overlap cap: one event sound per 3 s
   worldSoundAt = now;
-  if (kind === 'horn') { blip(392, 392, 0.16, 'square', 0.07); setTimeout(() => blip(523, 523, 0.18, 'square', 0.07), 170); }
+  if (kind === 'horn') { blip(392, 392, 0.16, 'triangle', 0.055); setTimeout(() => blip(523, 523, 0.18, 'triangle', 0.055), 170); } // v1.9.1 soft horn
   else if (kind === 'warning') { blip(660, 660, 0.15, 'sine', 0.11); setTimeout(() => blip(880, 880, 0.2, 'sine', 0.11), 180); }
   else if (kind === 'chime') { blip(880, 1320, 0.22, 'sine', 0.1); }
   else if (kind === 'nature') { blip(2300, 3100, 0.11, 'sine', 0.045, ambBus); setTimeout(() => blip(2700, 3400, 0.1, 'sine', 0.04, ambBus), 140); }
@@ -10333,7 +10514,7 @@ function refreshSettings() {
   if (pl) pl.textContent = t('settings.profileLine', { name: save.profile.name, level: save.level, coins: save.coins.toLocaleString() });
   updateFullscreenBtn();
   const ver = $('settings-version');
-  if (ver) ver.textContent = `Apex Cockpit v1.9.0 — save format v${SAVE_VERSION} · free, offline, no ads, no purchases, no accounts, no tracking.`;
+  if (ver) ver.textContent = `Apex Cockpit v1.9.1 — save format v${SAVE_VERSION} · free, offline, no ads, no purchases, no accounts, no tracking.`;
 }
 function updateFullscreenBtn() {
   const b = $('set-fullscreen');
@@ -10753,6 +10934,7 @@ function setMap(id, opts = {}) {
   farGroundMat.map = terrainTexture(map, [36, 36]); // v1.8: tile ~39 m, closer to the segment terrain scale
   farGroundMat.color.set(0xffffff);
   farGroundMat.needsUpdate = true;
+  updateFarGround(true); // v1.9.1: new map = new hill profile/offset
   terrainMat.map = terrainTexture(map, [6, 2]); // v1.8: 25x20 m tiles (was 30x20, stretched)
   terrainMat.color.set(0xffffff);
   terrainMat.needsUpdate = true;
@@ -12532,7 +12714,7 @@ function update(dt) {
     if (playing && Math.abs(pd.mesh.position.z) < 2.5 && Math.abs(pd.mesh.position.x - G.x) < 1.6) {
       pd.active = false; pd.mesh.visible = false;
       BOOST.active = 2; G.speedMs = Math.min(G.speedMs + 6, stats.topMs * 1.15);
-      G.padsHit++; popup('BOOST!', true); blip(500, 1500, 0.3, 'sawtooth', 0.12); burstAt(G.x, G.roadY + 0.7, 0, 0x35d0ff, 14);
+      G.padsHit++; popup('BOOST!', true); blip(420, 950, 0.3, 'triangle', 0.07); burstAt(G.x, G.roadY + 0.7, 0, 0x35d0ff, 14); // v1.9.1 soft boost
     } else if (pd.mesh.position.z > 20) { pd.active = false; pd.mesh.visible = false; }
   }
   for (const gt of bonusGates) {
@@ -12684,7 +12866,7 @@ function update(dt) {
         save.stats.bestCombo = Math.max(save.stats.bestCombo || 0, G.combo);
         // m6: no live bestRunCoins update here — recordRunEnd() owns it.
         save.stats.totalNearMisses = (save.stats.totalNearMisses || 0) + 1;
-        popup(`+${bonus} NEAR MISS x${bonus / 25}!`); blip(300 * (1 + G.combo * 0.15), 900 * (1 + G.combo * 0.15), 0.25, 'sawtooth', 0.1); whoosh(); vibrate(30);
+        popup(`+${bonus} NEAR MISS x${bonus / 25}!`); blip(300 * (1 + G.combo * 0.12), 760 * (1 + G.combo * 0.12), 0.25, 'triangle', 0.06); whoosh(); // v1.9.1 soft vibrate(30);
         showCaption(`Near miss! +${bonus} coins.`);
         if (tutorialStep === 4) advanceTutorial();
         refreshComboHud();
@@ -12773,7 +12955,7 @@ function update(dt) {
   // road surface, tilted with the slope).
   blobShadow.position.set(G.x, G.roadY + 0.02, 0);
   blobShadow.rotation.x = -Math.PI / 2 + Math.atan(G.slope);
-  farGround.position.y = Math.min(G.roadY, roadHeightAtZ(40), roadHeightAtZ(-60)) - 0.3;
+  updateFarGround(); // v1.9.1: ribbon follows the road profile (throttled)
   setAmbientBaseY(G.roadY);
   updateGhostMesh();
   // --- camera
@@ -12978,7 +13160,7 @@ function update(dt) {
     hudCache.comboVal = G.combo;
     hudText('hud-combo', 'combo', t('hud.combo', { n: G.combo }));
   }
-  updateEffects(dt, stormDust ? 'dust' : currentMap.particles, G.time); // R-42: sandstorm forces dust
+  updateEffects(dt, stormDust ? 'dust' : currentMap.particles, G.time, dz); // v1.9.1: dz scrolls ambient/burst with the world // R-42: sandstorm forces dust
   updateRain(dt);
   updateAudio(dt);
   if (playing && (++G.frame % 30 === 0)) checkAchievements();
@@ -14859,6 +15041,7 @@ window.__game = {
   setHillAmplitude: x => {
     hillAmpScale = Math.max(0, Math.min(2, +x || 0));
     for (const seg of segments) populateSegment(seg, true);
+    updateFarGround(true);
     return hillAmpScale;
   },
   hillState: () => ({ map: currentMap.id, seed: hillField.seed, hillDist: +hillDist.toFixed(2),
@@ -14948,6 +15131,10 @@ window.__game = {
   audioResume: () => { resumeAudio(); return AC ? AC.state : 'no-context'; },
   audioSuspend: () => { if (AC) return AC.suspend(); return Promise.resolve('no-context'); }, // m10 test hook
   audioTick: dt => { updateAudio(dt); return +birdTimer.toFixed(3); }, // m21 test hook
+  engineAudioState, engineModel, groundState, particleState, // v1.9.1 read-only probes
+  segmentState: () => ({ fogFar: scene.fog.far, fogNear: scene.fog.near,
+    segs: segments.map(sg => ({ z: +sg.position.z.toFixed(1), visible: sg.visible,
+      detail: (sg.userData.clutter || []).filter(m => m.userData.farDetail).map(m => m.visible) })) }),
   audioState: () => ({ hasAudio: !!AC, muted, audioState: AC ? AC.state : 'no-context', birdTimer: +birdTimer.toFixed(2), master: save.settings.master, engine: save.settings.engine,
     music: save.settings.music, sfx: save.settings.sfx, ambience: save.settings.ambience, ui: save.settings.ui,
     masterGain: masterGain ? +masterGain.gain.value.toFixed(3) : null,
