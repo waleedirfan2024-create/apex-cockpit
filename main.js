@@ -165,7 +165,7 @@ composer.addPass(new RenderPass(scene, camera));
 // only genuinely HDR sources (neon, bulbs, taillights, sun disc) bloom —
 // sky/glow sprites no longer blow out into white orbs. Strength per preset
 // is set in applyGraphics().
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.35, 1.0);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.45, 0.92); // v1.10 neon/LED bloom, sky stays under threshold
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // v1.8 Phase 1 colour grade (display-referred, after OutputPass tonemap +
@@ -188,6 +188,10 @@ const gradePass = new ShaderPass({
       vec3 col = texture2D(tDiffuse, vUv).rgb;
       col = col * 0.985 + 0.015; // faint lift: shadows never crush to pure black
       col = (col - 0.5) * contrast + 0.5;
+      // v1.10 filmic S-curve + split tone (cool shadows, warm highlights)
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+      float lum0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col += (vec3(0.012, 0.02, 0.045) * (1.0 - lum0) + vec3(0.035, 0.018, -0.01) * lum0) * 0.6;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(luma), col, saturation) * tint;
       float d = distance(vUv, vec2(0.5));
@@ -197,12 +201,12 @@ const gradePass = new ShaderPass({
     }`,
 });
 composer.addPass(gradePass);
-const GRADE = { // per-map grade identity; Phase 2 may refine per environment
-  city:    { sat: 1.09, con: 1.04, vig: 0.32, tint: [1.03, 0.97, 1.02] },
-  desert:  { sat: 1.09, con: 1.03, vig: 0.22, tint: [1.04, 1.00, 0.93] },
-  snow:    { sat: 1.04, con: 1.06, vig: 0.20, tint: [0.96, 1.00, 1.06] },
-  forest:  { sat: 1.10, con: 1.04, vig: 0.27, tint: [0.97, 1.03, 0.95] },
-  highway: { sat: 1.09, con: 1.03, vig: 0.21, tint: [1.00, 1.01, 0.97] },
+const GRADE = { // per-map grade identity; v1.10 richer cinematic grade
+  city:    { sat: 1.16, con: 1.06, vig: 0.34, tint: [1.04, 0.96, 1.03] },
+  desert:  { sat: 1.14, con: 1.05, vig: 0.24, tint: [1.05, 1.00, 0.92] },
+  snow:    { sat: 1.09, con: 1.07, vig: 0.22, tint: [0.95, 1.00, 1.07] },
+  forest:  { sat: 1.16, con: 1.06, vig: 0.29, tint: [0.96, 1.04, 0.94] },
+  highway: { sat: 1.15, con: 1.05, vig: 0.23, tint: [1.00, 1.01, 0.96] },
 };
 let gradeBase = GRADE.city;
 
@@ -262,12 +266,12 @@ function canvasTex(w, h, draw, opts = {}) {
 // and cracks land in a different place every segment (no 40 m repeat).
 const ROAD_PX_X = 512 / 12; // px per metre across the 12 m strip
 function roadX(m) { return (m + 6) * ROAD_PX_X; } // road metres -> canvas x
-function paintAggregate(g, w, h, dark, light, n = 26000) {
+function paintAggregate(g, w, h, dark, light, n = 34000) {
   for (let i = 0; i < n; i++) {
     const v = Math.random();
     g.fillStyle = v < 0.55 ? dark : light;
-    g.globalAlpha = 0.10 + Math.random() * 0.28;
-    const sz = Math.random() < 0.85 ? 1.6 : 3;
+    g.globalAlpha = 0.05 + Math.random() * 0.17; // v1.10 finer, calmer asphalt grain
+    const sz = Math.random() < 0.85 ? 1.2 : 2.2;
     g.fillRect(Math.random() * w, Math.random() * h, sz, sz);
   }
   g.globalAlpha = 1;
@@ -391,7 +395,7 @@ function paintEdgeDrift(g, w, h, col, shadowCol, reach = 46) {
 // Phase D: richer wear — patches, manhole covers, drain grates, oil stains —
 // plus a slightly lighter base so the road stays readable in the sunset.
 const asphaltTex = canvasTex(512, 1024, (g, w, h) => {
-  g.fillStyle = '#463f39'; g.fillRect(0, 0, w, h); // v1.8 Phase 2b: lifted out of near-black
+  g.fillStyle = '#3e3833'; g.fillRect(0, 0, w, h); // v1.10 deeper dusk asphalt, neon reflections carry it
   paintAggregate(g, w, h, '#1d1a17', '#96887a');
   paintRoadWear(g, w, h, { patches: 6, seams: 3, cracks: 14 });
   // manhole covers (dark ring + slots) — between the lanes, never on a dash
@@ -988,7 +992,7 @@ function ensureFacadeAtlas() {
   FACADE_ATLAS.tex = t;
   FACADE_ATLAS.mat = new THREE.MeshStandardMaterial({
     map: t, emissiveMap: et, emissive: 0xffffff, emissiveIntensity: 0.4,
-    vertexColors: true, roughness: 0.78, metalness: 0, envMapIntensity: 0.45,
+    vertexColors: true, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.65, // v1.10 glassier towers
   }); // v1.8 Phase 2b: window glow follows day/night (applyWeatherVisuals)
   return FACADE_ATLAS;
 }
@@ -1167,15 +1171,32 @@ const skyMat = new THREE.ShaderMaterial({
     haze: { value: 0.32 },
     band: { value: new THREE.Color(0xff8c40) },
     bandAmt: { value: 0.12 },
+    night: { value: 0 }, // v1.10: star field fades in with the day/night cycle
   },
   vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    varying vec3 vDir; uniform vec3 sunDir; uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 glow; uniform float sunDisc; uniform float fx; uniform float haze; uniform vec3 band; uniform float bandAmt;
+    varying vec3 vDir; uniform vec3 sunDir; uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 glow; uniform float sunDisc; uniform float fx; uniform float haze; uniform vec3 band; uniform float bandAmt; uniform float night;
     void main(){
       vec3 d = normalize(vDir);
       float h = clamp(d.y, -0.05, 1.0);
-      vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
-      col = mix(col, top, smoothstep(0.18, 0.65, h));
+      // v1.10: deeper, more cinematic gradient — saturated zenith,
+      // glowing horizon band, less grey wash between.
+      vec3 col = mix(hor, mid, smoothstep(0.0, 0.16, h));
+      col = mix(col, top, smoothstep(0.12, 0.55, h));
+      col = mix(col, top * 0.82, smoothstep(0.55, 1.0, h) * 0.55);
+      // v1.10 procedural cirrus: thin wind-streaked bands high in the
+      // sky (two sine-warped layers), tinted by the horizon colour.
+      float cir = sin(d.x * 9.0 + sin(d.z * 5.0) * 2.2 + d.y * 26.0) * 0.5
+                + sin(d.z * 13.0 - d.x * 4.0 + d.y * 40.0) * 0.5;
+      float cirMask = smoothstep(0.18, 0.42, h) * (1.0 - smoothstep(0.55, 0.9, h));
+      col += mix(hor, vec3(1.0), 0.55) * smoothstep(0.55, 0.95, cir) * cirMask * 0.10 * fx;
+      // v1.10 stars: hash sparkle that only appears as night falls.
+      if (night > 0.02 && d.y > 0.04) {
+        vec3 sp = floor(d * 220.0);
+        float sh = fract(sin(dot(sp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float star = smoothstep(0.997, 1.0, sh) * night * smoothstep(0.04, 0.3, d.y);
+        col += vec3(0.85, 0.92, 1.0) * star * 0.9;
+      }
       // v1.8 Phase 1: atmospheric haze hugging the horizon (melts the
       // skyline/landmarks into the sky) + a gentle below-horizon falloff
       // so dips in the road never reveal a bright sky band under terrain.
@@ -1185,7 +1206,7 @@ const skyMat = new THREE.ShaderMaterial({
       float s = max(dot(d, sunDir), 0.0);
       // v1.8: glow/halo/streak/disc all pulled back — the old values blew
       // out to a white blob through bloom on snow/forest/highway.
-      col += glow * pow(s, 32.0) * 0.36 * sunDisc;
+      col += glow * (pow(s, 32.0) * 0.42 + pow(s, 5.0) * 0.07) * sunDisc; // v1.10 warmer sun halo
       // Task F cheap god-ray feel (NOT volumetric): a wide halo plus a
       // horizontal light streak through the sun, strongest near the
       // horizon (sunrise/sunset). One extra pow in the sky shader only.
@@ -1414,14 +1435,14 @@ function terrainTexture(map, repeat) {
     };
     // macro tonal blotches in the map's own hue
     for (let i = 0; i < 42; i++) {
-      const v = 0.8 + Math.random() * 0.42;
+      const v = 0.72 + Math.random() * 0.56; // v1.10 stronger macro variation
       const c = base.clone().multiplyScalar(v);
       blob(Math.random() * w, Math.random() * h, rnd(40, 130), rnd(24, 70), rnd(0, 3),
-        `rgba(${(c.r * 255) | 0},${(c.g * 255) | 0},${(c.b * 255) | 0},${rnd(0.16, 0.3)})`);
+        `rgba(${(c.r * 255) | 0},${(c.g * 255) | 0},${(c.b * 255) | 0},${rnd(0.22, 0.4)})`); // v1.10
     }
     // fine flecks of the same hue
     for (let i = 0; i < 15000; i++) {
-      const v = 0.78 + Math.random() * 0.46;
+      const v = 0.68 + Math.random() * 0.64; // v1.10
       const c = base.clone().multiplyScalar(v);
       g.fillStyle = `rgba(${(c.r * 255) | 0},${(c.g * 255) | 0},${(c.b * 255) | 0},${0.22 + Math.random() * 0.38})`;
       g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4);
@@ -1651,16 +1672,16 @@ function roadTexture(base, opts = {}) {
 // with snow tongues + icy sheen; forest = dark leaf-strewn asphalt with
 // dirt edges; highway = proper motorway (white markings only, cat's-eye
 // studs, rumble grooves, no yellow centre).
-const desertRoadTex = roadTexture('#6e5840', { centre: 'yellow', centreCol: '#d8b45a', dash: '#efe4cc',
+const desertRoadTex = roadTexture('#65503a', { centre: 'yellow', centreCol: '#d8b45a', dash: '#efe4cc',
   aggDark: '#3a2c1c', aggLight: '#c8a878', tracks: 'rgba(52,36,16,.30)', cracks: 20, seams: 4,
   drift: 'rgba(216,168,104,.88)', driftShadow: 'rgba(170,124,68,.85)', driftReach: 54 });
-const snowRoadTex = roadTexture('#3c434b', { centre: 'yellow', centreCol: '#e8b81e', dash: '#f4f8fc',
+const snowRoadTex = roadTexture('#343c46', { centre: 'yellow', centreCol: '#e8b81e', dash: '#f4f8fc',
   aggDark: '#14181e', aggLight: '#9ab2c4', tracks: 'rgba(16,24,36,.36)', cracks: 8, seams: 2, iceSheen: true,
   drift: 'rgba(238,244,250,.95)', driftShadow: 'rgba(168,192,218,.9)', driftReach: 52 });
-const forestRoadTex = roadTexture('#35302a', { centre: 'yellow', centreCol: '#cfa83a', dash: '#e8e2d2', leaves: true,
+const forestRoadTex = roadTexture('#2f2b25', { centre: 'yellow', centreCol: '#cfa83a', dash: '#e8e2d2', leaves: true,
   aggDark: '#171310', aggLight: '#7a6a52', tracks: 'rgba(34,22,10,.32)', cracks: 12,
   drift: 'rgba(96,74,46,.9)', driftShadow: 'rgba(58,42,24,.9)', driftReach: 44 });
-const highwayRoadTex = roadTexture('#33363a', { centre: 'motorway', dash: '#f6f6f2', rumble: true,
+const highwayRoadTex = roadTexture('#2c2f34', { centre: 'motorway', dash: '#f6f6f2', rumble: true,
   aggDark: '#101214', aggLight: '#8a929a', tracks: 'rgba(0,0,0,.20)', cracks: 6, seams: 2, patches: 4 });
 const ROAD_TEX = { city: null, desert: desertRoadTex, snow: snowRoadTex, forest: forestRoadTex, highway: highwayRoadTex }; // city keeps asphaltTex
 
@@ -1721,7 +1742,7 @@ terrainGeoBase.rotateX(-Math.PI / 2);
 // terrain keeps its modelling even where the shadow map does not reach.
 terrainGeoBase.setAttribute('color', new THREE.BufferAttribute(
   new Float32Array(terrainGeoBase.attributes.position.count * 3).fill(1), 3));
-const terrainMat = new THREE.MeshStandardMaterial({ color: currentMap.terrain.color, bumpMap: terrainBumpTex, bumpScale: 1.1, roughness: 1, metalness: 0, envMapIntensity: 0.28, vertexColors: true });
+const terrainMat = new THREE.MeshStandardMaterial({ color: currentMap.terrain.color, bumpMap: terrainBumpTex, bumpScale: 1.7, roughness: 1, metalness: 0, envMapIntensity: 0.28, vertexColors: true });
 function displaceTerrain(mesh, segZ, amp) {
   const pos = mesh.geometry.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -1758,7 +1779,47 @@ function displaceTerrain(mesh, segZ, amp) {
 }
 
 // ---------- vertex-colour scenery: one mesh per object (merged parts, painted) ----------
-const vertMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: 0.35 }); // v1.8 PBR ladder: matte props
+// v1.10 surface detail: two procedural multiply textures break the
+// flat-colour primitive look that read as cartoon. grainTex adds fine
+// surface grain to every vertex-colour prop; leafTex dapples foliage
+// with clustered leaf light/shade. Both tile, both near-white so the
+// baked vertex colours keep their hue; zero extra draw calls (the
+// foliage clutter bucket below is one more merged mesh per segment).
+const grainTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) {
+    const v = 165 + Math.random() * 90;
+    g.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.25 + Math.random() * 0.4})`;
+    g.fillRect(Math.random() * w, Math.random() * h, rnd(1, 3), rnd(1, 3));
+  }
+  for (let i = 0; i < 90; i++) { // soft blotches
+    const v = 175 + Math.random() * 70;
+    g.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},.18)`;
+    g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, rnd(8, 30), rnd(5, 16), rnd(0, 3), 0, 7); g.fill();
+  }
+}, { repeat: [3, 3] });
+const leafTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#c9c9c9'; g.fillRect(0, 0, w, h);
+  // clustered leaf dapple: dark pockets, mid leaves, sunlit tips
+  for (let c = 0; c < 260; c++) {
+    const cx = Math.random() * w, cy = Math.random() * h;
+    for (let i = 0; i < 14; i++) {
+      const v = 70 + Math.random() * 185;
+      g.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.35 + Math.random() * 0.45})`;
+      g.save();
+      g.translate(cx + rnd(-16, 16), cy + rnd(-16, 16));
+      g.rotate(rnd(0, Math.PI));
+      g.beginPath(); g.ellipse(0, 0, rnd(3, 7), rnd(1.6, 3.2), 0, 0, 7); g.fill();
+      g.restore();
+    }
+  }
+  for (let i = 0; i < 500; i++) { // bright leaf glints
+    g.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.5})`;
+    g.fillRect(Math.random() * w, Math.random() * h, rnd(1.5, 3.5), rnd(1, 2));
+  }
+}, { repeat: [2, 2] });
+const vertMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grainTex, bumpMap: grainTex, bumpScale: 0.6, roughness: 0.85, metalness: 0, envMapIntensity: 0.35 }); // v1.10 grain detail
+const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: leafTex, bumpMap: leafTex, bumpScale: 1.1, roughness: 0.92, metalness: 0, envMapIntensity: 0.3 }); // v1.10 leaf dapple
 const vertMatShiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.45, envMapIntensity: 0.85 }); // v1.8 PBR ladder: galvanised metal
 function paint(geo, hex) {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, arr = new Float32Array(n * 3);
@@ -1833,11 +1894,11 @@ function paintStrata(geo, y0, y1, bands) {
   return geo;
 }
 // Foliage lobe: jittered sphere with a dark underside -> lit top gradient.
-function lobeAt(r, x, y, z, hexBot, hexTop, sx = 1, sy = 1, sz = 1, segW = 7, segH = 5) {
+function lobeAt(r, x, y, z, hexBot, hexTop, sx = 1, sy = 1, sz = 1, segW = 0, segH = 0) { if (!segW) { const d = vegDetail(); segW = d === 0 ? 7 : 9; segH = d === 0 ? 5 : 6; }
   const g = new THREE.SphereGeometry(r, segW, segH);
   g.scale(sx, sy, sz);
   jitterRadial(g, r * 0.16, x * 3 + z * 5 + r * 7);
-  paintGradient(g, -r * sy, r * sy, hexBot, hexTop, 0.09);
+  paintGradient(g, -r * sy, r * sy, hexBot, hexTop, 0.15); // v1.10 stronger leaf-light variation
   g.translate(x, y, z);
   return g;
 }
@@ -1847,7 +1908,7 @@ function makePine(variant, snowy) {
   // a dark-base -> lit-tip gradient, and lumpy snow drapes (not smooth
   // white cones) on snowy pines. Four forms; variant 3 is a tall spruce.
   const h = [4.2, 5.6, 7.2, 8.6][variant % 4];
-  const greens = [[0x1e4d22, 0x3d8438], [0x24582a, 0x46924a], [0x1a4520, 0x357a32], [0x2a6130, 0x57a83a]];
+  const greens = [[0x173d1c, 0x357a30], [0x1c4a22, 0x3d8438], [0x14361a, 0x2e6b2c], [0x215228, 0x4a9a34]]; // v1.10 deeper pine greens
   const [gBot, gTop] = greens[variant % 4];
   const narrow = variant % 4 === 3 ? 0.7 : 1;
   const detail = vegDetail();
@@ -1857,7 +1918,7 @@ function makePine(variant, snowy) {
   const flare = new THREE.ConeGeometry(0.42, 0.5, 7);
   paint(flare, 0x4a3420); flare.translate(0, 0.18, 0);
   const parts = [trunk, flare];
-  const tiers = (snowy ? 3 : 2) + (variant % 2); // tri budget: max 4 tiers
+  const tiers = (snowy ? 3 : 3) + (variant % 2) + (detail === 2 ? 1 : 0); // v1.10 fuller tier stack
   for (let i = 0; i < tiers; i++) {
     const f = tiers === 1 ? 0 : i / (tiers - 1);
     const ty = h * (0.30 + f * 0.52), tr = h * 0.30 * narrow * (1 - f * 0.62);
@@ -1870,9 +1931,9 @@ function makePine(variant, snowy) {
       skirt.translate(rnd(-0.06, 0.06), ty - th * 0.30, rnd(-0.06, 0.06));
       parts.push(skirt);
     }
-    const cone = new THREE.ConeGeometry(tr, th, 8);
-    jitterRadial(cone, tr * 0.13, variant * 29 + i * 11);
-    paintGradient(cone, -th / 2, th / 2, gBot, gTop, 0.10);
+    const cone = new THREE.ConeGeometry(tr, th, 11);
+    jitterRadial(cone, tr * 0.15, variant * 29 + i * 11);
+    paintGradient(cone, -th / 2, th / 2, gBot, gTop, 0.15); // v1.10
     cone.translate(rnd(-0.08, 0.08), ty, rnd(-0.08, 0.08));
     parts.push(cone);
     if (snowy) {
@@ -1889,7 +1950,8 @@ function makePine(variant, snowy) {
   paintGradient(spike, -h * 0.11, h * 0.11, gBot, snowy ? 0xeef4fa : gTop);
   spike.translate(0, h * 0.94, 0);
   parts.push(spike);
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.85, 1.25));
   m.rotation.y = rnd(0, Math.PI * 2);
   m.castShadow = true;
@@ -1915,7 +1977,8 @@ function makeCactus(variant = 0) {
       b.translate(x, r * 0.62, z);
       parts.push(b, flower(x, r * 1.42, z));
     }
-    const m = new THREE.Mesh(merged(parts), vertMat);
+    const m = new THREE.Mesh(merged(parts), foliageMat);
+    m.userData.bucket = 'foliage';
     m.scale.setScalar(rnd(0.8, 1.3)); m.castShadow = true;
     return m;
   }
@@ -1935,7 +1998,8 @@ function makeCactus(variant = 0) {
       fruit.translate(rnd(-0.8, 0.8), rnd(0.9, 1.7), rnd(-0.45, 0.45));
       parts.push(fruit);
     }
-    const m = new THREE.Mesh(merged(parts), vertMat);
+    const m = new THREE.Mesh(merged(parts), foliageMat);
+    m.userData.bucket = 'foliage';
     m.scale.setScalar(rnd(0.9, 1.4)); m.castShadow = true;
     return m;
   }
@@ -1961,7 +2025,8 @@ function makeCactus(variant = 0) {
     paint(acap, 0x57a83a); acap.translate(side * 0.72, ay + ah, 0);
     parts.push(elbow, horiz, vert, acap);
   }
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.8, 1.4)); m.castShadow = true;
   return m;
 }
@@ -1977,7 +2042,8 @@ function makeAgave() {
     leaf.translate(0, 0.42, 0);
     parts.push(leaf);
   }
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.8, 1.3)); m.castShadow = true;
   return m;
 }
@@ -1999,8 +2065,8 @@ function makeBroadleaf(variant = 0) {
   const flare = new THREE.ConeGeometry(0.5, 0.55, 7);
   paint(flare, 0x4a3826); flare.translate(0, 0.2, 0);
   const parts = [trunk, flare];
-  const lobeCols = [[0x1e5226, 0x57b25e], [0x245e2a, 0x6a9a3a], [0x1a4a24, 0x46924a], [0x2a6130, 0x7ab84a]];
-  const lobes = (5 + (variant % 3)) + (detail === 0 ? -1 : 0);
+  const lobeCols = [[0x17421e, 0x4a9a4a], [0x1c4e22, 0x5c8c34], [0x143c1c, 0x3d8438], [0x215228, 0x6aa83e]]; // v1.10 deeper canopy greens
+  const lobes = (7 + (variant % 3)) + (detail === 0 ? -2 : 0); // v1.10 more, smaller leaf clusters
   const centres = [];
   for (let i = 0; i < lobes; i++) {
     const a = (i / lobes) * Math.PI * 2 + rnd(-0.45, 0.45);
@@ -2025,9 +2091,10 @@ function makeBroadleaf(variant = 0) {
   }
   for (const [cx, cy, cz] of centres) {
     const [bot, top] = pick(lobeCols);
-    parts.push(lobeAt(rnd(0.85, 1.3) * (h / 4.6), cx, cy, cz, bot, top, 1.25, 0.72, 1.15));
+    parts.push(lobeAt(rnd(0.65, 1.05) * (h / 4.6), cx, cy, cz, bot, top, 1.25, 0.72, 1.15)); // v1.10
   }
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.9, 1.5));
   m.rotation.y = rnd(0, Math.PI * 2);
   m.castShadow = true;
@@ -2049,7 +2116,8 @@ function makeFern() {
   };
   ring(6, 1.15, 0.62, 0x24582a, 0x57a83a);
   if (vegDetail() === 2) ring(3, 0.85, 0.3, 0x2e6b2e, 0x7ab84a);
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.8, 1.3));
   m.castShadow = true;
   return m;
@@ -2068,7 +2136,8 @@ function makeGrassTuft() {
     blade.translate(rnd(-0.24, 0.24), 0, rnd(-0.24, 0.24));
     parts.push(blade);
   }
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   return m;
 }
 function makeLeafLitter(n = 40) {
@@ -2472,7 +2541,8 @@ function makeBush(hex = 0x4a7a35, dry = false) {
     dot.translate(rnd(-0.8, 0.8), rnd(0.45, 0.85), rnd(-0.45, 0.45));
     parts.push(dot);
   }
-  const m = new THREE.Mesh(merged(parts), vertMat);
+  const m = new THREE.Mesh(merged(parts), foliageMat);
+  m.userData.bucket = 'foliage';
   m.rotation.y = rnd(0, Math.PI * 2);
   m.castShadow = true;
   return m;
@@ -2746,6 +2816,10 @@ function makeGantry(text) {
     boxAt(15.4, 0.3, 0.3, 0, 6.55, 0, steel), // top chord
     boxAt(15.4, 0.3, 0.3, 0, 5.55, 0, steel), // bottom chord
     boxAt(8.6, 2.15, 0.12, -0.6, 5.35, 0.22, steelDark), // sign backing (merged: no multi-material draw calls)
+    boxAt(15.4, 0.09, 0.09, 0, 5.38, 0.18, 0x35d0ff), // v1.10 futuristic LED light strip
+    boxAt(8.7, 0.09, 0.09, -0.6, 6.46, 0.3, 0x35d0ff), // sign top edge glow trim
+    boxAt(0.09, 6.6, 0.09, -7.2, 3.3, 0.24, 0x1a7a9e), // leg accent strips
+    boxAt(0.09, 6.6, 0.09, 7.2, 3.3, 0.24, 0x1a7a9e),
   ];
   for (let x = -7.2; x < 7.2; x += 1.2) { // lattice diagonals + verticals
     const diag = new THREE.BoxGeometry(0.11, 1.45, 0.11);
@@ -2757,7 +2831,7 @@ function makeGantry(text) {
   }
   const frame = new THREE.Mesh(merged(parts), vertMatShiny);
   frame.castShadow = true;
-  const signMat = new THREE.MeshStandardMaterial({ map: gantryTex(text), roughness: 0.45, envMapIntensity: 0.6 });
+  const signMat = new THREE.MeshStandardMaterial({ map: gantryTex(text), emissive: 0xffffff, emissiveMap: gantryTex(text), emissiveIntensity: 0.38, roughness: 0.45, envMapIntensity: 0.6 }); // v1.10 backlit sign
   signMat.userData.ownMat = true; // disposed by clearScenery
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 2.15), signMat);
   sign.position.set(-0.6, 5.35, 0.3);
@@ -3338,7 +3412,7 @@ const desertLandmarks = landmarkGroup(g => {
   // as stratified rock through the haze, and a paler far layer for depth
   // (atmospheric perspective). One merged mesh for the whole group.
   const parts = [];
-  const nearBands = [0x7e4020, 0xa85f30, 0x8a4a28, 0xc07a3e, 0x9a5f30];
+  const nearBands = [0x6e3618, 0x9a5226, 0x7c4020, 0xb06c34, 0x8a5228]; // v1.10 deeper strata
   const farBands = [0xa87850, 0xc09060, 0xb07c4c, 0xd0a06c, 0xba8858];
   let seed = 1;
   for (const [x, z, r, h] of [[-215, -255, 62, 52], [185, -285, 78, 64], [-330, -190, 52, 40], [300, -215, 48, 44], [95, -310, 88, 68], [-105, -330, 70, 56]])
@@ -3353,8 +3427,8 @@ const snowLandmarks = landmarkGroup(g => {
   // far range behind for depth. One merged mesh.
   const parts = [];
   let seed = 11;
-  for (const [x, z, r, h] of [[-245, -285, 118, 175], [205, -305, 140, 205], [-95, -320, 98, 145], [330, -245, 105, 155], [-380, -205, 88, 125], [55, -335, 128, 190]])
-    mountainParts(parts, x, z, r, h, pick([0x3e4854, 0x38424e, 0x48525c]), 0xf2f6fa, seed += 7, 0.6);
+  for (const [x, z, r, h] of [[-225, -245, 118, 175], [190, -262, 140, 205], [-88, -278, 98, 145], [305, -215, 105, 155], [-350, -185, 88, 125], [52, -292, 128, 190]])
+    mountainParts(parts, x, z, r, h, pick([0x323e4a, 0x2c3642, 0x3a4652]), 0xeef4fa, seed += 7, 0.7); // v1.10 nearer, darker rock, higher snowline
   for (const [x, z, r, h] of [[-320, -430, 165, 235], [300, -450, 180, 255], [10, -470, 190, 265]])
     mountainParts(parts, x, z, r, h, 0x5e6a76, 0xe8f0f8, seed += 7, 0.5);
   g.add(landmarkMesh(parts));
@@ -3365,8 +3439,8 @@ const forestLandmarks = landmarkGroup(g => {
   // treeline silhouettes on the crests. One merged mesh.
   const parts = [];
   let seed = 23;
-  for (const [x, z, r, bot, top] of [[-255, -265, 132, 0x1c3d24, 0x356b3a], [215, -280, 152, 0x18361f, 0x2e6034], [-55, -305, 138, 0x20452a, 0x3d7a40], [355, -215, 112, 0x1c3d24, 0x356b3a]])
-    hillParts(parts, x, z, r, 0.34, bot, top, seed += 3, 15);
+  for (const [x, z, r, bot, top] of [[-235, -232, 132, 0x16301c, 0x2c5c30], [198, -246, 152, 0x122a18, 0x26522c], [-50, -268, 138, 0x18381f, 0x33703a], [328, -192, 112, 0x16301c, 0x2c5c30]])
+    hillParts(parts, x, z, r, 0.34, bot, top, seed += 3, 19); // v1.10 nearer, deeper ridges, denser treeline
   for (const [x, z, r] of [[-300, -385, 175], [280, -400, 190], [0, -420, 200]])
     hillParts(parts, x, z, r, 0.3, 0x3a5c46, 0x5a8462, seed += 3, 10, 0x33543c);
   g.add(landmarkMesh(parts));
@@ -3376,10 +3450,10 @@ const highwayLandmarks = landmarkGroup(g => {
   // snow-capped peaks behind — elevated motorway vista, layered depth.
   const parts = [];
   let seed = 31;
-  for (const [x, z, r, bot, top] of [[-270, -295, 148, 0x335e26, 0x5d9440], [255, -320, 162, 0x3a6a2c, 0x6aa348], [-85, -330, 138, 0x2e5622, 0x55883a], [380, -240, 118, 0x335e26, 0x5d9440]])
-    hillParts(parts, x, z, r, 0.3, bot, top, seed += 3, 9, 0x2a5228);
-  for (const [x, z, r, h] of [[-225, -360, 105, 150], [265, -370, 122, 178], [25, -420, 150, 205]])
-    mountainParts(parts, x, z, r, h, 0x4c565e, 0xeef4fa, seed += 7, 0.7);
+  for (const [x, z, r, bot, top] of [[-248, -258, 148, 0x2a5220, 0x4f8436], [235, -280, 162, 0x305c24, 0x5c9440], [-78, -292, 138, 0x264a1c, 0x4a7c32], [350, -212, 118, 0x2a5220, 0x4f8436]])
+    hillParts(parts, x, z, r, 0.3, bot, top, seed += 3, 13, 0x22461f); // v1.10
+  for (const [x, z, r, h] of [[-225, -302, 105, 150], [265, -312, 122, 178], [25, -348, 150, 205]])
+    mountainParts(parts, x, z, r, h, 0x3c464e, 0xe8f0f6, seed += 7, 0.72);
   g.add(landmarkMesh(parts));
 });
 const LANDMARKS = { city: null, desert: desertLandmarks, snow: snowLandmarks, forest: forestLandmarks, highway: highwayLandmarks };
@@ -4037,11 +4111,11 @@ const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughnessMap: 
 // multiplies these values, so the sheen varies along the road instead of
 // reading as a flat mirror. Wet rain values (below) override the finish.
 const ROAD_FINISH = {
-  city: { roughness: 0.5, metalness: 0.14, envMapIntensity: 0.8, color: 0xdcdcdc }, // v1.8: wet sheen kept, white blow-out + near-black road eased
+  city: { roughness: 0.42, metalness: 0.16, envMapIntensity: 1.0, color: 0xdcdcdc }, // v1.10 wet neon sheen // v1.8: wet sheen kept, white blow-out + near-black road eased
   desert: { roughness: 0.95, metalness: 0.05, envMapIntensity: 0.35, color: 0xffffff },
   snow: { roughness: 0.55, metalness: 0.1, envMapIntensity: 0.85, color: 0xffffff }, // v1.8: icy gloss without mirror-white
-  forest: { roughness: 0.92, metalness: 0.05, envMapIntensity: 0.4, color: 0xffffff },
-  highway: { roughness: 0.85, metalness: 0.08, envMapIntensity: 0.6, color: 0xffffff },
+  forest: { roughness: 0.86, metalness: 0.06, envMapIntensity: 0.55, color: 0xffffff }, // v1.10 damp forest road
+  highway: { roughness: 0.78, metalness: 0.1, envMapIntensity: 0.75, color: 0xffffff }, // v1.10 sky sheen on motorway
 };
 let roadWet = false, roadWetIntensity = 0;
 const _wetCol = new THREE.Color();
@@ -4488,7 +4562,7 @@ function clearClutter(seg) {
   seg.userData.clutter = [];
 }
 function clutterBuilder(seg) {
-  const stdParts = [], shinyParts = [];
+  const stdParts = [], shinyParts = [], foliageParts = []; // v1.10 foliage bucket
   const bake = (mesh, x, y, z, ry = 0, rx = 0) => {
     // Caller rotation ADDS to any random rotation the builder already set
     // (e.g. a dune's long-axis direction), it never replaces it.
@@ -4508,12 +4582,14 @@ function clutterBuilder(seg) {
     return mesh.geometry;
   };
   return {
-    // vertex-colour props (vertMat)
-    add(mesh, x, y, z, ry = 0, rx = 0) { stdParts.push(bake(mesh, x, y, z, ry, rx)); },
+    // vertex-colour props (vertMat; foliage-tagged builders -> foliageMat)
+    add(mesh, x, y, z, ry = 0, rx = 0) {
+      (mesh.userData.bucket === 'foliage' ? foliageParts : stdParts).push(bake(mesh, x, y, z, ry, rx));
+    },
     // galvanised-steel props (vertMatShiny) — guardrails
     addShiny(mesh, x, y, z, ry = 0) { shinyParts.push(bake(mesh, x, y, z, ry, 0)); },
     build() {
-      for (const [parts, mat] of [[stdParts, vertMat], [shinyParts, vertMatShiny]]) {
+      for (const [parts, mat] of [[stdParts, vertMat], [foliageParts, foliageMat], [shinyParts, vertMatShiny]]) {
         if (!parts.length) continue;
         const m = new THREE.Mesh(merged(parts), mat);
         m.castShadow = true; m.receiveShadow = true;
@@ -4523,7 +4599,7 @@ function clutterBuilder(seg) {
         // updateSegmentVisibility(); shiny guardrails stay so the rail
         // line never visibly ends. City clutter is separate (cityProps,
         // includes the balloon) and is not distance-hidden.
-        if (mat === vertMat) m.userData.farDetail = true;
+        if (mat === vertMat || mat === foliageMat) m.userData.farDetail = true;
         seg.add(m); seg.userData.clutter.push(m);
       }
     },
@@ -6303,7 +6379,7 @@ const TRAFFIC_FILES = ['sedan', 'taxi', 'van', 'suv', 'truck', 'police'];
 // main.js, css, Latin fonts) is already loaded by the time this module runs,
 // so it counts as done from the start; each GLB adds its real on-disk size
 // as the LoadingManager finishes it. Sizes are exact bytes (stat, 2026-11-30).
-const SHELL_BYTES = 670681 + 865432 + 226168 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-13, v1.9.2; update if main.js/css change)
+const SHELL_BYTES = 670681 + 870980 + 227659 + 9043 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-14, v1.10.0; update if main.js/css change)
 const GLB_BYTES = {
   'assets/traffic/sedan.glb': 172216, 'assets/traffic/taxi.glb': 175608, 'assets/traffic/van.glb': 175664,
   'assets/traffic/suv.glb': 207572, 'assets/traffic/truck.glb': 176360, 'assets/traffic/police.glb': 195336,
@@ -6394,7 +6470,7 @@ async function loadTraffic() {
         o.castShadow = true; o.receiveShadow = true;
         const m = o.material;
         if (m && !paintMats) {
-          m.roughness = 0.38; m.metalness = 0.12; m.envMapIntensity = 0.85;
+          m.roughness = 0.3; m.metalness = 0.18; m.envMapIntensity = 1.0; // v1.10
           paintMats = [m];
           if (name !== 'police' && name !== 'taxi') {
             for (const tint of [[0.82, 0.9, 1.08], [1.06, 0.94, 0.82], [0.88, 1.04, 0.92], [1.02, 0.86, 0.9]]) {
@@ -6436,7 +6512,7 @@ async function loadTraffic() {
 // Cheap box-built vehicles so the road has more variety than the six Kenney
 // GLBs. Front faces +Z (spawnTraffic rotates PI, like the GLBs). Wheels are
 // separate meshes named Wheel_* so they spin with the rest of traffic.
-const trafficBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.12, envMapIntensity: 0.7 }); // v1.8 Phase 3: painted-metal response, not scenery matte
+const trafficBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.18, envMapIntensity: 0.9 }); // v1.10 // v1.8 Phase 3: painted-metal response, not scenery matte
 const trafficWheelMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.92, metalness: 0, envMapIntensity: 0.3 });
 function _trafficWheel(x, z, slot, r = 0.35, w = 0.24) {
   const g = new THREE.CylinderGeometry(r, r, w, 14);
@@ -6676,7 +6752,7 @@ const blobShadow = new THREE.Mesh(
   new THREE.MeshBasicMaterial({
     map: canvasTex(128, 128, (g, w, h) => {
       const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-      gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.6, 'rgba(0,0,0,.28)');
+      gr.addColorStop(0, 'rgba(0,0,0,.72)'); gr.addColorStop(0.55, 'rgba(0,0,0,.4)'); // v1.10 firmer grounding
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = gr; g.fillRect(0, 0, w, h);
     }), transparent: true, depthWrite: false, opacity: 0.6 }));
@@ -6996,7 +7072,7 @@ function applyClusterAnchor(car) {
 // cars no contrast). Opacity rises with tint level so the interior reads
 // as a hint through the glass, never a fishbowl and never a black slab.
 const TINTS = {
-  clear: { color: 0x1d2836, env: 1.25, opacity: 0.58, label: 'Clear' },
+  clear: { color: 0x141e2a, env: 1.5, opacity: 0.62, label: 'Clear' }, // v1.10 smoked reflective glass
   light: { color: 0x16202e, env: 1.05, opacity: 0.66, label: 'Light' },
   medium: { color: 0x101926, env: 0.85, opacity: 0.74, label: 'Medium' },
   dark: { color: 0x0a111c, env: 0.6, opacity: 0.84, label: 'Dark' },
@@ -7041,9 +7117,9 @@ function makePaintMaterial(hex, finish) {
     if (m.clearcoat !== undefined) { m.clearcoat = 0.15; m.clearcoatRoughness = 0.5; }
     m.envMapIntensity = 0.45;
   } else if (finish === 'metallic') {
-    m.metalness = 0.78; m.roughness = 0.27;
+    m.metalness = 0.82; m.roughness = 0.22; // v1.10
     if (m.clearcoat !== undefined) { m.clearcoat = 0.85; m.clearcoatRoughness = 0.1; }
-    m.envMapIntensity = 1.05;
+    m.envMapIntensity = 1.2;
   } else if (finish === 'chameleon') {
     m.metalness = 0.62; m.roughness = 0.22;
     if (m.clearcoat !== undefined) {
@@ -7052,13 +7128,13 @@ function makePaintMaterial(hex, finish) {
     }
     m.envMapIntensity = 1.1;
   } else { // gloss (default)
-    m.metalness = 0.08; m.roughness = 0.34;
+    m.metalness = 0.16; m.roughness = 0.26; // v1.10 showroom gloss
     if (m.clearcoat !== undefined) { m.clearcoat = 1.0; m.clearcoatRoughness = 0.07; }
     // Near-white paint picks up the sky tint through the env map (mint in
     // the forest, pink in the city) and camouflages against snow/desert;
     // a gentler env response + the dark glass/trim/arches around it keep
     // light cars readable. Dark paint needs the env to define its shape.
-    m.envMapIntensity = lum > 0.55 ? 0.5 : lum > 0.25 ? 0.62 : lum > 0.08 ? 0.82 : 1.02;
+    m.envMapIntensity = lum > 0.55 ? 0.68 : lum > 0.25 ? 0.8 : lum > 0.08 ? 0.98 : 1.15; // v1.10
   }
   return _ownMat(m);
 }
@@ -7200,7 +7276,7 @@ function styleCarModel(model, car) {
         : new THREE.MeshPhysicalMaterial({ clearcoat: 1.0, clearcoatRoughness: 0.05 });
       m.name = 'Glass';
       m.color.setHex(tint.color);
-      m.roughness = 0.06; m.metalness = 0.0;
+      m.roughness = 0.04; m.metalness = 0.1; // v1.10 mirror-smooth glass
       m.transparent = true;
       m.opacity = dark ? Math.min(0.9, tint.opacity + 0.22) : tint.opacity;
       m.envMapIntensity = tint.env;
@@ -7234,7 +7310,7 @@ function styleCarModel(model, car) {
       // Front LED strip/projector glow: daytime-running level by day,
       // full with headlights (updateVehicleLights drives the intensity).
       const m = src.clone(); m.name = 'LED';
-      m.color.setHex(0xf5f2e6); m.emissive.setHex(0xfff3d6); m.emissiveIntensity = 0.85;
+      m.color.setHex(0xf5f2e6); m.emissive.setHex(0xfff3d6); m.emissiveIntensity = 1.25; // v1.10 LED signature
       m.roughness = 0.25; m.envMapIntensity = 0.5;
       o.material = _ownMat(m); o.castShadow = false;
       lights.ledFront = o.material;
@@ -7260,7 +7336,7 @@ function styleCarModel(model, car) {
       // colour lift so the sidewall lettering and tread blocks read
       // against dark arches instead of merging into one black disc.
       const m = src.clone(); m.name = name;
-      m.color.setRGB(1.25, 1.25, 1.3);
+      m.color.setRGB(1.12, 1.12, 1.16); // v1.10 deeper rubber
       m.roughness = 0.94; m.metalness = 0.0; m.envMapIntensity = 0.22;
       o.material = _ownMat(m);
     } else if (inWheel && (/^Alloy/.test(name) || name === 'Cap' || name === 'Bolt')) {
@@ -7304,7 +7380,7 @@ function styleCarModel(model, car) {
     if (b.key === 'rim') {
       const m = new THREE.MeshStandardMaterial({
         vertexColors: true, color: rimTint.clone(),
-        metalness: 0.85, roughness: 0.32, envMapIntensity: 0.9 });
+        metalness: 0.9, roughness: 0.24, envMapIntensity: 1.15 }); // v1.10 polished alloys
       m.name = 'Alloy'; // customParts() hook reads the Alloy material
       applyWheelStyle(m, car._wheelStyle || 'standard', rimTint);
       b.material = _ownMat(m);
@@ -7368,7 +7444,7 @@ async function loadPlayerCar(car) {
   carBody.add(model);
   carModelRoot = model;
   // Phase B: size the contact shadow to this car.
-  blobShadow.scale.set(car.width + 0.8, car.length + 0.8, 1); // v1.8: was (length, width) — ellipse lay sideways
+  blobShadow.scale.set(car.width + 1.1, car.length + 1.1, 1); // v1.10 // v1.8: was (length, width) — ellipse lay sideways
   // Phase 5 (R-29): neon underglow — a soft coloured glow plane under the car.
   const ug = save.custom?.[car.id]?.underglow;
   if (ug) {
@@ -8323,6 +8399,7 @@ function applyWeatherVisuals(dt) {
     skyMat.uniforms.hor.value.lerp(_wxTmpCol, skyMix);
   }
   skyMat.uniforms.sunDisc.value = def ? 1 + (def.sunDisc - 1) * inten : 1;
+  skyMat.uniforms.night.value = night * (1 - 0.8 * inten); // v1.10 stars hide under weather
   // Task F: fog colour blends toward the horizon colour so distant
   // scenery melts into the sky instead of ending in a fog-colour band.
   scene.fog.color.lerp(skyMat.uniforms.hor.value, 0.8); // v1.9.1: was 0.3 — fogged road silhouetted against sky, then popped when culled
@@ -8344,10 +8421,10 @@ function applyWeatherVisuals(dt) {
   // emissive, neon HDR, lamp bulbs/glow/pools, billboard self-light
   // and the skyline tint all compose with dusk/night/rain instead of
   // sitting at one flat sunset value. Value writes only.
-  if (FACADE_ATLAS.mat) FACADE_ATLAS.mat.emissiveIntensity = 0.16 + 0.78 * night;
-  if (NEON_ATLAS.mat) NEON_ATLAS.mat.color.setScalar(1.85 + 0.9 * night);
+  if (FACADE_ATLAS.mat) FACADE_ATLAS.mat.emissiveIntensity = 0.32 + 0.95 * night; // v1.10 lit windows at dusk
+  if (NEON_ATLAS.mat) NEON_ATLAS.mat.color.setScalar(2.15 + 1.05 * night); // v1.10 neon pop
   bulbMat.emissiveIntensity = 1.7 + 1.3 * night;
-  lampGlowMat.opacity = 0.15 + 0.34 * night;
+  lampGlowMat.opacity = 0.2 + 0.4 * night; // v1.10
   poolMat.opacity = (0.09 + 0.21 * night) * (1 + 1.15 * roadWetIntensity);
   skylineMesh.material.color.setRGB(1 - 0.42 * night, 1 - 0.48 * night, 1 - 0.32 * night);
   for (const m of billboardMatCache.values()) m.emissiveIntensity = 0.18 + 0.5 * night;
@@ -10200,9 +10277,9 @@ const QUALITY_PROFILE = {
   // Entry-phone default (75% resScale) starts at 1.05x CSS px instead
   // of 0.9375x, and DRS can no longer crush it to ~0.66x (see dynSample).
   low:    { dprCap: 1.4,  shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 6, fogFarCap: 360 },
-  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.24, particles: 0.7,  mirror: 3, fogFarCap: Infinity },
-  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.32, particles: 1,    mirror: 2, fogFarCap: Infinity },
-  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.38, particles: 1,    mirror: 2, fogFarCap: Infinity },
+  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.28, particles: 0.7,  mirror: 3, fogFarCap: Infinity },
+  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.38, particles: 1,    mirror: 2, fogFarCap: Infinity },
+  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.46, particles: 1,    mirror: 2, fogFarCap: Infinity },
 };
 function qualityProfile(q) { return QUALITY_PROFILE[q] || QUALITY_PROFILE.high; }
 // v1.9.2: Low caps clear-weather fog far at 360 m (Desert/Snow/Highway
@@ -10987,11 +11064,11 @@ function setMap(id, opts = {}) {
   // sparse wisps, snow pale overcast, forest green dappled ambience,
   // highway clear elevated air with the least haze.
   const SKY_ID = {
-    city: { haze: 0.38, band: 0xff8c40, amt: 0.2, cloud: 0.9 }, // v1.8 Phase 2b: warm sunset horizon
-    desert: { haze: 0.52, band: 0xffc98a, amt: 0.36, cloud: 0.5 },
+    city: { haze: 0.38, band: 0xff8c40, amt: 0.2, cloud: 1.0 }, // v1.10: fuller dusk clouds
+    desert: { haze: 0.46, band: 0xffc98a, amt: 0.36, cloud: 0.62 }, // v1.10 less horizon wash
     snow: { haze: 0.44, band: 0xdceaf6, amt: 0.3, cloud: 1.05 },
-    forest: { haze: 0.4, band: 0x9ab88a, amt: 0.27, cloud: 0.78 },
-    highway: { haze: 0.24, band: 0xcfe4f2, amt: 0.14, cloud: 0.68 },
+    forest: { haze: 0.34, band: 0xa8c490, amt: 0.27, cloud: 0.9 }, // v1.10 clearer canopy sky
+    highway: { haze: 0.2, band: 0xcfe4f2, amt: 0.14, cloud: 0.85 }, // v1.10
   }[map.id];
   skyMat.uniforms.haze.value = SKY_ID.haze;
   skyMat.uniforms.band.value.set(SKY_ID.band);
@@ -11040,11 +11117,11 @@ function setMap(id, opts = {}) {
   // The garage keeps its own neutral studio env (set at its creation).
   buildEnvironment(map);
   // ground + road + shoulders (Phase B: textured terrain, never flat colour)
-  farGroundMat.map = terrainTexture(map, [36, 36]); // v1.8: tile ~39 m, closer to the segment terrain scale
+  farGroundMat.map = terrainTexture(map, [52, 52]); // v1.10 finer horizon ground
   farGroundMat.color.set(0xffffff);
   farGroundMat.needsUpdate = true;
   updateFarGround(true); // v1.9.1: new map = new hill profile/offset
-  terrainMat.map = terrainTexture(map, [6, 2]); // v1.8: 25x20 m tiles (was 30x20, stretched)
+  terrainMat.map = terrainTexture(map, [9, 3]); // v1.10: ~17x13 m tiles, finer ground detail
   terrainMat.color.set(0xffffff);
   terrainMat.needsUpdate = true;
   roadMat.map = ROAD_TEX[map.id] || asphaltTex;
@@ -14850,7 +14927,7 @@ const PHOTO_WEATHER_FILTER = { rain: 'rainy', fogbank: 'snowy', snowfall: 'snowy
 // it exactly); sunset/night also tint the studio wall/floor/fill so the
 // whole room re-lights, not just the car.
 const PHOTO_TOD = {
-  day: { bg: 0x0a0e22, hemiSky: 0xc4d6ff, hemiGround: 0x141a2e, hemiInt: 0.48, keyColor: 0xffffff, keyInt: 330, rimColor: 0x8fc8e8, rimInt: 150, fillColor: 0xe8f1ff, fillInt: 0.36, wall: 0xffffff, floor: 0xffffff },
+  day: { bg: 0x080c1e, hemiSky: 0xc4d6ff, hemiGround: 0x141a2e, hemiInt: 0.42, keyColor: 0xffffff, keyInt: 380, rimColor: 0x35d0ff, rimInt: 210, fillColor: 0xe8f1ff, fillInt: 0.36, wall: 0xffffff, floor: 0xffffff },
   sunset: { bg: 0x33122e, hemiSky: 0xffb0a0, hemiGround: 0x241018, hemiInt: 0.5, keyColor: 0xff9a5c, keyInt: 300, rimColor: 0xff5d8f, rimInt: 220, fillColor: 0xffd9c4, fillInt: 0.32, wall: 0xd8a8b8, floor: 0xc9a4ae },
   night: { bg: 0x04050d, hemiSky: 0x8fb0ff, hemiGround: 0x0a0c18, hemiInt: 0.28, keyColor: 0x9db8ff, keyInt: 150, rimColor: 0x35d0ff, rimInt: 260, fillColor: 0xa8c4ff, fillInt: 0.2, wall: 0x5a6ea8, floor: 0x54648f },
 };
