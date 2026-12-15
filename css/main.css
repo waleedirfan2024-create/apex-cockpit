@@ -3530,3 +3530,255 @@ body.gfx-low #wheel{backdrop-filter:none;-webkit-backdrop-filter:none;}
 .pedal{box-shadow:0 10px 26px rgba(2,4,14,.55),inset 0 2px 0 rgba(255,255,255,.45),inset 0 -10px 18px rgba(0,0,0,.28);}
 .chip-btn{border:1px solid rgba(53,208,255,.35);box-shadow:0 8px 20px rgba(2,4,14,.5),inset 0 1px 0 rgba(255,255,255,.16);}
 body.gfx-low .panel,body.gfx-low .btn.gold,body.gfx-low #hud-speed{box-shadow:0 8px 20px rgba(2,4,14,.5);}
+
+/* ---------- v1.11 Phase 4 garage showroom presentation ----------
+   Premium dark-glass panel with a gold hairline, calmer stat bars,
+   locked-car progress emphasis. Layout/touch targets unchanged;
+   Low drops backdrop blur on garage glass (phone fill-rate). */
+.g-panel{background:linear-gradient(165deg,rgba(14,20,44,.88),rgba(7,10,26,.9));
+  border:1px solid rgba(255,211,77,.28);
+  box-shadow:var(--shadow-panel),inset 0 1px 0 rgba(255,235,190,.22),0 0 34px rgba(53,208,255,.08);}
+.g-panel .name{letter-spacing:.015em;}
+.g-panel .model{color:#ffd98a;}
+.bar-row .bar{height:8px;border-radius:99px;}
+.bar-row .bar i{border-radius:99px;}
+.garage-unlock-bar{background:rgba(255,196,0,.07);border:1px solid rgba(255,196,0,.3);
+  border-radius:14px;padding:10px 12px;}
+.thumb{background:linear-gradient(170deg,rgba(16,24,52,.85),rgba(8,12,30,.88));}
+.thumb img{object-fit:cover;}
+.thumb.active{border-color:rgba(255,211,77,.9);}
+#garage-lock-badge{background:rgba(24,18,4,.82);}
+body.gfx-low .g-panel,body.gfx-low #garage .thumb,body.gfx-low #garage .balance,
+body.gfx-low #garage-lock-badge,body.gfx-low #garage-loading,
+body.gfx-low #customise .panel,body.gfx-low #photo .panel,body.gfx-low #upgrades .panel{
+  backdrop-filter:none;-webkit-backdrop-filter:none;}
+
+/* ================= v1.11 Phase 5 — premium automotive UI =================
+   One design system over every screen (hub, loading, map/mode select,
+   garage panels, HUD, pause, results, missions/quests/shop/
+   achievements/collection/road pass/events/leaderboard/profile/
+   onboarding, settings, game-over/victory, spin/unlock/level-up,
+   rotate/install/update/photo). Visual only: no layout, flow, touch
+   target or content change. Direction: modern car-infotainment —
+   neutral charcoal glass, hairline borders, one steel-cyan accent,
+   amber only for rewards, Rubik titles/buttons/labels (Fredoka kept
+   for brand + big numerals), flat machined buttons instead of candy
+   3D, dark-glass pedals with coloured rings matching the realistic
+   wheel. Urdu/RTL: letter-spacing/uppercase are Latin-only (Nastaliq
+   breaks with tracking). Low (body.gfx-low) drops blur + glow. */
+
+/* ---- typography hierarchy ---- */
+.panel h2,.hub-card-body b,.mode-card b,.mode-card-hub b,.map-hero-name,
+.map-row .mr-info b,.mission-row .m-info b,.tt-row .m-info b,
+.ach-row .a-info b,.quest-card b,.shop-item .shop-info b,.btn,
+.hub-nav-btn,.set-tab,.tab-btn,.chip-btn,.seg button,.g-panel .name{
+  font-family:var(--font-body);font-weight:700;letter-spacing:.015em;}
+.panel h2{letter-spacing:.06em;text-transform:uppercase;font-size:clamp(21px,3vw,30px);}
+.panel h2::after{width:44px;height:3px;background:linear-gradient(90deg,var(--accent),transparent);}
+#customise .panel h2::after,#photo .panel h2::after,#upgrades .panel h2::after{
+  background:linear-gradient(90deg,var(--accent),transparent);}
+.btn{text-transform:uppercase;letter-spacing:.07em;font-size:16.5px;}
+.btn.small{font-size:13.5px;}
+.hub-nav-btn{text-transform:uppercase;letter-spacing:.09em;}
+.hub-card > b,.brand .tag{letter-spacing:.2em;}
+.map-hero-name{text-transform:uppercase;letter-spacing:.03em;}
+.map-hero-kicker{color:#8fd8f2;letter-spacing:.26em;}
+#quests h3,#profile-body h3,#profile-leaderboard h3,#collection-list h3,
+.set-cat h3{color:#8fd8f2;}
+[dir="rtl"] .panel h2,[dir="rtl"] .btn,[dir="rtl"] .hub-nav-btn,
+[dir="rtl"] .map-hero-name,[dir="rtl"] .hub-card > b,[dir="rtl"] .brand .tag{
+  letter-spacing:0;text-transform:none;}
+
+/* ---- panels / cards / rows: neutral machined glass ---- */
+.panel{border-radius:var(--radius-xl);}
+.panel::before{left:8%;right:8%;height:1px;opacity:.5;
+  background:linear-gradient(90deg,transparent,rgba(120,200,240,.8),transparent);}
+.hub-card,.mode-card-hub,.mode-card,.map-hero{border-radius:16px;}
+.mission-row,.tt-row,.ach-row,.lb-row,.quest-card,.shop-item,.set-row,
+.map-row,.coll-item,.prof-stats > div,.notif-item{border-radius:12px;}
+.map-row.selected{border-color:var(--accent);
+  background:linear-gradient(165deg,rgba(20,52,74,.6),rgba(10,22,36,.66));
+  box-shadow:0 0 0 1px var(--accent-glow),0 10px 24px rgba(0,0,0,.4);}
+.map-row:hover{transform:none;border-color:rgba(120,200,240,.55);}
+[dir="rtl"] .map-row:hover{transform:none;}
+.mode-card:hover{transform:translateY(-2px);}
+.hub-card img,.map-row img,.mode-card .mode-img{border-color:rgba(165,195,235,.18);}
+.cal-day.today{box-shadow:0 0 0 1px var(--accent-glow);}
+.hub-tips{border-radius:14px;padding:7px 16px;}
+#hub-pip svg{width:26px;height:26px;}
+#hub-tip-label{color:#8fd8f2;letter-spacing:.14em;}
+
+/* ---- buttons / chips / tabs: flat, machined, restrained ---- */
+.btn{border-radius:13px;border:1px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.4);}
+.btn:hover{filter:brightness(1.07);transform:none;}
+.btn:active{transform:scale(.98);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 10px rgba(0,0,0,.4);}
+.btn.gold{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 20px rgba(0,0,0,.4);}
+.btn.gold:active{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 3px 10px rgba(0,0,0,.4);}
+.btn.ghost{border-color:rgba(165,195,235,.3);}
+.btn.ghost:hover{background:rgba(56,182,227,.12);border-color:rgba(120,200,240,.6);}
+.hub-hero .menu-play{border-radius:15px;font-size:21px;letter-spacing:.08em;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 12px 28px rgba(0,0,0,.45);}
+.hub-hero .menu-play:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 14px 32px rgba(0,0,0,.5);}
+.tab-btn,.chip-btn,.seg button,.set-tab{border-radius:10px;}
+.tab-btn.active,.chip-btn.sel,.seg button.active,.set-tab.active{
+  background:rgba(56,182,227,.18);color:var(--text-1);
+  border:1px solid rgba(120,200,240,.75);box-shadow:none;}
+.set-tabs{border-radius:13px;}
+.pill{border-radius:999px;letter-spacing:.06em;text-transform:uppercase;}
+.pill.gold{background:rgba(245,185,33,.16);color:#ffd34d;border:1px solid rgba(245,185,33,.55);}
+.pill.green{background:rgba(74,222,128,.14);color:#7dff9a;border:1px solid rgba(74,222,128,.5);}
+.balance{border-color:rgba(245,185,33,.42);}
+.balance.gems{border-color:rgba(120,200,240,.45);}
+.icon-btn{border-radius:12px;}
+.icon-btn:hover{background:rgba(56,182,227,.14);}
+.hub-nav-btn{border-radius:12px;}
+.hub-nav-btn.active{color:var(--text-1);
+  background:linear-gradient(180deg,rgba(56,182,227,.2),rgba(56,182,227,.07));
+  border-color:rgba(120,200,240,.6);box-shadow:inset 0 -2px 0 var(--accent);}
+.hub-player:hover{border-color:rgba(120,200,240,.6);box-shadow:none;transform:none;}
+.hub-avatar{display:inline-flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 35% 30%,rgba(120,200,240,.28),rgba(56,182,227,.08));
+  border:1px solid rgba(120,200,240,.4);}
+.hub-avatar .avatar-ic{width:62%;height:62%;}
+.avatar-inline{display:inline-flex;align-items:center;justify-content:center;
+  width:30px;height:30px;flex:none;border-radius:50%;
+  background:rgba(255,255,255,.05);border:1px solid rgba(165,195,235,.3);}
+.avatar-inline .avatar-ic{width:19px;height:19px;}
+.avatar-pick .glyph{display:flex;justify-content:center;}
+.avatar-pick .avatar-ic{width:34px;height:34px;}
+.profile-avatar{display:flex;justify-content:center;margin-bottom:2px;}
+.profile-avatar .avatar-ic{width:54px;height:54px;}
+.prog,.xp-bar{height:8px;}
+.prog i,.xp-bar i{box-shadow:none;}
+.toast-item{color:var(--text-1);border-color:rgba(245,185,33,.5);border-radius:12px;}
+
+/* ---- loading: calmer, thinner bar ---- */
+#loading .box{border-radius:20px;}
+#loading .bar{height:8px;}
+#loading .bar i{background:linear-gradient(90deg,#1d8fb8,#5cc8ee);box-shadow:none;}
+.load-tip{border-radius:12px;background:rgba(56,182,227,.07);border-color:rgba(120,200,240,.3);}
+.load-tip-label{background:rgba(56,182,227,.18);color:#a8e2f8;border:1px solid rgba(120,200,240,.5);}
+
+/* ---- results / pause / celebrations ---- */
+#pause{backdrop-filter:blur(7px) saturate(1.1);-webkit-backdrop-filter:blur(7px) saturate(1.1);}
+.res-stars .star.on{text-shadow:0 0 10px rgba(245,185,33,.55);}
+.pb-banner{border-radius:12px;}
+.reward-pop{border-radius:999px;}
+.unlock-car img{border:1px solid rgba(245,185,33,.7);box-shadow:0 14px 32px rgba(0,0,0,.5);}
+#spin-result{font-family:var(--font-body);font-weight:800;letter-spacing:.03em;}
+.crate-art svg{filter:drop-shadow(0 12px 22px rgba(0,0,0,.5));}
+#sw-update-toast{border-radius:14px;border-color:rgba(245,185,33,.55);}
+
+/* ---- HUD: instrument cluster, centre stays clear ---- */
+#hud-speed{border:1px solid var(--hud-border-strong);border-radius:14px;
+  background:var(--hud-glass);box-shadow:var(--hud-shadow),var(--glass-highlight);}
+#hud-speed::before{background:radial-gradient(120% 130% at 88% 0%,rgba(56,182,227,.14),rgba(56,182,227,0) 55%);}
+#hud-speed .val small{background:rgba(56,182,227,.16);color:#a8e2f8;
+  border:1px solid rgba(120,200,240,.45);box-shadow:none;border-radius:6px;}
+body.nitro-on #hud-speed{border-color:rgba(245,154,26,.8);
+  box-shadow:var(--hud-shadow),0 0 0 1px rgba(245,154,26,.4);}
+body.nitro-on #hud-speed .val small{background:rgba(245,154,26,.18);color:#ffc65c;border-color:rgba(245,154,26,.6);}
+#hud-speed .speedbar{box-shadow:none;}
+#hud-combo-meter{border-color:rgba(165,195,235,.4);}
+#hud-combo-fill{box-shadow:none;}
+#hud-combo{color:#ffd34d;border-color:rgba(245,185,33,.55);}
+#hud-objective{border-left:3px solid var(--accent);}
+#hud-objective .obj-bar i{box-shadow:none;}
+#hud-weather{border-color:rgba(120,200,240,.45);}
+#hud-weather-icon{background:rgba(56,182,227,.14);border-color:rgba(120,200,240,.45);color:#a8e2f8;}
+.hud-weather-bar i{background:linear-gradient(90deg,#1d8fb8,#5cc8ee);box-shadow:none;}
+#hud-weather-brake{background:rgba(245,185,33,.92);color:#261a02;
+  border-color:rgba(255,255,255,.5);box-shadow:none;font-family:var(--font-body);
+  font-weight:800;letter-spacing:.05em;}
+#hud-hill{border-color:rgba(245,185,33,.45);color:#ffe1a0;}
+#hud-mission{border-color:rgba(245,185,33,.4);}
+#hud-timer{border-color:rgba(245,185,33,.45);color:#ffe9b0;}
+#hud-event{border-color:rgba(120,200,240,.45);}
+#hud-event.weather-warning{border:1px solid rgba(245,185,33,.7);border-radius:16px;
+  box-shadow:var(--shadow-panel),var(--glass-highlight);}
+#hud-event .weather-banner-icon{background:rgba(245,185,33,.12);border-color:rgba(245,185,33,.55);color:#ffd34d;}
+#hud-event .weather-banner-title{font-family:var(--font-body);font-weight:800;letter-spacing:.04em;}
+.popup{color:#ffd34d;text-shadow:0 2px 14px rgba(0,0,0,.8);}
+#hud-nitro{border-color:rgba(245,154,26,.45);border-radius:14px;}
+#btn-nitro{background:linear-gradient(165deg,rgba(52,36,12,.92),rgba(26,18,6,.94));
+  color:#ffc65c;border:1px solid rgba(245,154,26,.65);border-radius:11px;
+  font-family:var(--font-body);font-weight:800;letter-spacing:.1em;
+  box-shadow:inset 0 1px 0 rgba(255,198,92,.25),0 6px 16px rgba(0,0,0,.4);}
+#btn-nitro:active{transform:scale(.97);box-shadow:inset 0 1px 0 rgba(255,198,92,.25);}
+#btn-nitro.ready{animation:nitroReadyPulse .9s ease-in-out infinite alternate;}
+@keyframes nitroReadyPulse{from{filter:brightness(1);}to{filter:brightness(1.3);}}
+.nitro-bar i{background:linear-gradient(90deg,#f5b921,#f07d1a);box-shadow:none;}
+#btn-lights.on{border-color:rgba(255,225,160,.75);color:#ffe9b0;background:rgba(245,185,33,.14);box-shadow:var(--hud-shadow);}
+#btn-drift{border-color:rgba(245,154,26,.5);}
+#btn-drift:active{background:rgba(245,154,26,.22);border-color:#f59a1a;}
+
+/* ---- touch pedals: dark machined discs, coloured rings ----
+   Same sizes/positions/targets; the realistic wheel is untouched. */
+.pedal{background:radial-gradient(circle at 50% 32%,rgba(38,48,72,.92),rgba(10,14,26,.94) 72%);
+  border:2px solid rgba(165,195,235,.4);color:var(--text-1);
+  font-family:var(--font-body);font-weight:800;letter-spacing:.09em;
+  text-shadow:0 1px 4px rgba(0,0,0,.6);
+  box-shadow:0 10px 24px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -8px 16px rgba(0,0,0,.45);}
+#gas{border-color:rgba(74,222,128,.75);color:#a7f3c4;}
+#gas.on{background:radial-gradient(circle at 50% 32%,rgba(24,84,50,.95),rgba(8,40,24,.96) 75%);
+  transform:scale(.94);box-shadow:0 0 18px rgba(74,222,128,.45),inset 0 1px 0 rgba(255,255,255,.3);}
+#brake{border-color:rgba(232,79,99,.8);color:#ffb3bc;}
+#brake.on{background:radial-gradient(circle at 50% 32%,rgba(96,26,36,.95),rgba(48,10,16,.96) 75%);
+  transform:scale(.94);box-shadow:0 0 18px rgba(232,79,99,.5),inset 0 1px 0 rgba(255,255,255,.3);}
+#nitro-touch{background:radial-gradient(circle at 50% 32%,rgba(84,56,14,.94),rgba(38,24,4,.96) 75%)!important;
+  border-color:rgba(245,154,26,.85);color:#ffc65c!important;}
+#nitro-touch:active{transform:scale(.93);filter:brightness(1.3);
+  box-shadow:0 0 18px rgba(245,154,26,.55),inset 0 1px 0 rgba(255,255,255,.3);}
+#steer-btns button{border:2px solid rgba(165,195,235,.45);color:#a8e2f8;border-radius:50%;}
+#steer-btns button.on{background:rgba(56,182,227,.3);border-color:rgba(120,200,240,.85);
+  color:#fff;box-shadow:0 0 16px rgba(56,182,227,.4);}
+
+/* ---- garage panels join the same system (scene done in Phase 4) ---- */
+.g-panel{border-color:rgba(165,195,235,.26);
+  box-shadow:var(--shadow-panel),inset 0 1px 0 rgba(255,255,255,.14);}
+.g-panel .model{color:#ffd34d;}
+.thumb{border-radius:12px;}
+.thumb.active{border-color:rgba(120,200,240,.85);}
+
+/* ---- Low preset: same look, no blur/glow cost ---- */
+body.gfx-low .panel,body.gfx-low .hub-card,body.gfx-low .mode-card-hub,
+body.gfx-low .hub-player,body.gfx-low #loading .box,body.gfx-low #pause,
+body.gfx-low #notif-panel,body.gfx-low #sw-update-toast,body.gfx-low .g-panel,
+body.gfx-low #hud .hud-chip,body.gfx-low #hud .icon-btn,body.gfx-low #hud-combo,
+body.gfx-low #hud-event,body.gfx-low #weather-tip,body.gfx-low .pip-bubble,
+body.gfx-low .pu-chip,body.gfx-low #hud-nitro,body.gfx-low .toast-item,
+body.gfx-low #sound-captions,body.gfx-low .pedal,body.gfx-low #steer-btns button{
+  backdrop-filter:none;-webkit-backdrop-filter:none;}
+body.gfx-low .panel,body.gfx-low #hud-speed{box-shadow:0 8px 20px rgba(0,0,0,.5);}
+body.gfx-low .btn,body.gfx-low .btn.gold,body.gfx-low .hub-hero .menu-play{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,0,0,.42);}
+
+/* ---- high contrast re-asserted over the P5 layer ---- */
+body.high-contrast .panel,body.high-contrast .hub-card,body.high-contrast .mode-card-hub,
+body.high-contrast #notif-panel,body.high-contrast #loading .box,body.high-contrast #sw-update-toast,
+body.high-contrast .g-panel{
+  background:rgba(3,5,14,.98);border:2px solid #ffd34d;backdrop-filter:none;-webkit-backdrop-filter:none;}
+body.high-contrast .mission-row,body.high-contrast .tt-row,body.high-contrast .ach-row,
+body.high-contrast .lb-row,body.high-contrast .quest-card,body.high-contrast .shop-item,
+body.high-contrast .set-row,body.high-contrast .mode-card,body.high-contrast .map-row,
+body.high-contrast .coll-item,body.high-contrast .prof-stats > div{
+  background:rgba(6,8,20,.96);border-color:rgba(255,255,255,.55);}
+body.high-contrast .tab-btn.active,body.high-contrast .chip-btn.sel,
+body.high-contrast .seg button.active,body.high-contrast .set-tab.active{
+  background:#ffd34d;color:#000;border-color:#fff;}
+body.high-contrast #hud-speed,body.high-contrast .pedal{
+  background:rgba(3,5,14,.97);border:2px solid #fff;color:#fff;}
+body.high-contrast #gas{color:#7dff9a;} body.high-contrast #brake{color:#ffb3bc;}
+body.high-contrast #nitro-touch{color:#ffc65c!important;}
+/* v1.11 P5 garage tabs join the system (were gold candy pills) */
+.garage-tabs{border-radius:12px;background:rgba(6,9,18,.55);border-color:rgba(165,195,235,.24);}
+.garage-tabs .tab-btn{border-radius:9px;font-family:var(--font-body);letter-spacing:.07em;text-transform:uppercase;}
+.garage-tabs .tab-btn.active{background:rgba(56,182,227,.18);color:var(--text-1);
+  border:1px solid rgba(120,200,240,.75);box-shadow:none;}
+[dir="rtl"] .garage-tabs .tab-btn{letter-spacing:0;text-transform:none;}
+/* v1.11 P5 pedal fix: ID rules beat the .pedal class — restate fills */
+#gas,#brake{background:radial-gradient(circle at 50% 32%,rgba(38,48,72,.92),rgba(10,14,26,.94) 72%);}
+#gas.on{background:radial-gradient(circle at 50% 32%,rgba(24,84,50,.95),rgba(8,40,24,.96) 75%);}
+#brake.on{background:radial-gradient(circle at 50% 32%,rgba(96,26,36,.95),rgba(48,10,16,.96) 75%);}
+body.high-contrast #gas,body.high-contrast #brake{background:rgba(3,5,14,.97);}
