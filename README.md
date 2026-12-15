@@ -1,4 +1,4 @@
-# Apex Cockpit — v1.10.0 (Web / Three.js)
+# Apex Cockpit — v1.11.0 (Web / Three.js)
 
 A 3D endless-driving game for kids aged ~8–14: race, collect coins,
 dodge traffic, use nitro and power-ups, unlock cars and maps, and keep
@@ -6,7 +6,22 @@ coming back for daily quests. **Offline-first, zero ads, zero in-app
 purchases, zero accounts, zero tracking.** Built with Three.js 0.160.0
 (WebGL2), plain JavaScript, no build step.
 
-**v1.10.0 (2026-12-14) is the realistic-graphics transformation**
+**v1.11.0 (2026-12-16) is the AAA-graphics overhaul** (six phases:
+audit, core rendering/lighting + Low realism floor, realistic
+environments, vehicles + garage, UI/menus + road interaction,
+performance/previews/packaging): instanced contact shadows and a
+baked grade + fill light so Low (the itel A60s default) keeps the
+same realistic art, de-cartooned vegetation/landforms/people,
+classified traffic paint with factory colour variants and detail
+trim, showroom garage with per-car accent, premium automotive UI
+(de-rainbowed HUD, machined pedals, SVG avatars), and pooled tyre
+spray/dust/snow roost, splash rings, puddles and per-surface tyre
+marks. Map previews, car thumbs and the manifest hub screenshot
+re-rendered from the new build. Gameplay/saves/hooks unchanged;
+sandstorm untouched. See `docs/CHANGELOG.md` (v1.11.0 entry) and
+`docs/TEST_REPORT_v1.11.0.md`; real-phone look/FPS UNVERIFIED until
+Waleed retests.
+**v1.10.0 (2026-12-14) was the realistic-graphics transformation**
 Waleed asked for ("graphics similar to GTA Vice City… futuristic
 modernistic… realistic type graphics"): deeper cinematic skies with
 cirrus and night stars, stronger sun modelling, richer colour grade
@@ -241,7 +256,7 @@ drive starts automatically when you rotate.
   the completion reward again — the reward is a first-time bonus only.
 - **PWA:** `manifest.webmanifest` (standalone, maskable icon,
   wide+narrow screenshots, Play/Garage shortcuts) + versioned service
-  worker (`sw.js`, cache `apex-cockpit-v1.10.0`, 68 precache entries,
+  worker (`sw.js`, cache `apex-cockpit-v1.11.0`, 68 precache entries,
   ~14.1 MiB) caching the whole game, so it installs (Android/desktop
   prompt, iOS Add-to-Home-Screen steps) and plays fully offline;
   updates show an "Update ready — RELOAD" toast instead of forcing a
@@ -424,7 +439,7 @@ setTutorialDone.
   ~14,177 lines — the render/gameplay/audio split is a documented
   follow-on, see `docs/architecture.md`)
 - `manifest.webmanifest` + `sw.js` — PWA manifest + versioned service
-  worker (cache `apex-cockpit-v1.10.0`)
+  worker (cache `apex-cockpit-v1.11.0`)
 - `css/tokens.css` + `css/main.css` — design tokens + stylesheet
 - `js/weather.js` — Weather Director (per-map whitelist, distance
   schedule, warning/ramp phases) · `js/hills.js` — seeded hill fields
@@ -446,17 +461,17 @@ setTutorialDone.
 - `assets/cars/` — five Vinish GLBs + thumbnails ·
   `assets/traffic/` — Kenney GLB cars + colour map ·
   `assets/previews/` — five rendered map previews (re-rendered for
-  v1.8.0; also the manifest wide screenshots) ·
-  `assets/screenshots/hub-narrow.png` — manifest narrow screenshot
+  v1.11.0; also the manifest wide screenshots) ·
+  `assets/screenshots/hub-narrow.webp` (re-rendered v1.11.0) — manifest narrow screenshot
   (install-dialog art only, deliberately not precached)
-- `scripts/build-release-v2.sh` — builds the clean v1.10.0 release ZIP
+- `scripts/build-release-v2.sh` — builds the clean v1.11.0 release ZIP
   (`~/workspace/apex-cockpit-v2.zip`), excluding planning docs, tests
   and audit screenshots; `scripts/build-release.sh` is the older
   kids-build script (produces `~/workspace/apex-cockpit-kids.zip` —
   do not overwrite it)
 - `tests/` — browser regression harness (see Tests above)
-- `docs/` — `CHANGELOG.md` (v1.10.0 entry at top), `KNOWN_ISSUES.md`,
+- `docs/` — `CHANGELOG.md` (v1.11.0 entry at top), `KNOWN_ISSUES.md`,
   `PACKAGING.md` (install/offline/wrapping),
-  `TEST_REPORT_v1.10.0.md` (and the historical v1.9.2/v1.9.1/v1.9.0/v1.8.0/v1.7.0 reports)
+  `TEST_REPORT_v1.11.0.md`, `GRAPHICS_*_v1.11.0.md` phase docs (and the historical v1.10.0/v1.9.2/v1.9.1/v1.9.0/v1.8.0/v1.7.0 reports)
   (acceptance checklist + evidence), final verification report
 - `vendor/` — Three.js 0.160.0 + the addons above

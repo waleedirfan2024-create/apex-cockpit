@@ -4,7 +4,7 @@
 // activate. Navigation requests are network-first (fresh HTML when online,
 // cached shell when offline); same-origin static assets are cache-first
 // with a network refresh in the background.
-const APP_VERSION = '1.10.0'; // v1.10.0: realistic graphics transformation (sky/light/detail/cars/city/UI)
+const APP_VERSION = '1.11.0'; // v1.11.0: AAA-graphics overhaul (lighting/Low floor/environments/vehicles/UI/effects)
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.
