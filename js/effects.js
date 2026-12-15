@@ -19,9 +19,11 @@ function makeGlowTex() {
 
 const AMBIENT_N = 700;
 const BURST_N = 300;
+const ROOST_N = 420; // v1.11 P5 tyre spray / dust / snow roost / drift smoke
 let glowTex = null;
 let ambient = null; // { points, pos, seed }
 let burst = null;   // { points, pos, col, vel, life }
+let roost = null;   // { points, pos, col, size, alpha, vel, life, ... }
 
 export function initEffects(scene) {
   glowTex = makeGlowTex();
@@ -55,6 +57,49 @@ export function initEffects(scene) {
   bPoints.frustumCulled = false;
   scene.add(bPoints);
   burst = { points: bPoints, pos: bPos, col: bCol, vel: bVel, life: bLife, geo: bGeo };
+  // --- roost pool (v1.11 P5): surface spray thrown from the tyres.
+  // One shader Points draw call, normal blending (dust/spray are not
+  // light), per-particle size + alpha so puffs grow and fade like real
+  // roost instead of the burst pool's additive glow orbs. Particles
+  // scroll with the treadmill (dz) and die before the camera plane —
+  // the v1.9.1 lesson: nothing may hang in front of the lens.
+  const rPos = new Float32Array(ROOST_N * 3);
+  const rCol = new Float32Array(ROOST_N * 3);
+  const rSize = new Float32Array(ROOST_N);
+  const rAlpha = new Float32Array(ROOST_N);
+  for (let i = 0; i < ROOST_N; i++) rPos[i * 3 + 1] = -100;
+  const rGeo = new THREE.BufferGeometry();
+  rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+  rGeo.setAttribute('aColor', new THREE.BufferAttribute(rCol, 3));
+  rGeo.setAttribute('aSize', new THREE.BufferAttribute(rSize, 1));
+  rGeo.setAttribute('aAlpha', new THREE.BufferAttribute(rAlpha, 1));
+  const rMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { map: { value: glowTex } },
+    vertexShader: `attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+      varying vec3 vC; varying float vA;
+      void main(){ vC = aColor; vA = aAlpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * 260.0 / max(1.0, -mv.z), 1.0, 56.0);
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vA;
+      void main(){ float a = texture2D(map, gl_PointCoord).a * vA;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(vC, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const rPoints = new THREE.Points(rGeo, rMat);
+  rPoints.frustumCulled = false;
+  rPoints.renderOrder = 3;
+  scene.add(rPoints);
+  roost = { points: rPoints, pos: rPos, col: rCol, size: rSize, alpha: rAlpha,
+    vel: new Float32Array(ROOST_N * 3), life: new Float32Array(ROOST_N),
+    maxLife: new Float32Array(ROOST_N), baseAlpha: new Float32Array(ROOST_N),
+    baseSize: new Float32Array(ROOST_N), grow: new Float32Array(ROOST_N),
+    grav: new Float32Array(ROOST_N), drag: new Float32Array(ROOST_N),
+    floorY: new Float32Array(ROOST_N), head: 0, geo: rGeo };
 }
 
 // Ambient drift density (Phase D): the particle setting scales how many
@@ -121,6 +166,78 @@ export function updateEffects(dt, kind, time, dz = 0) { // dz = treadmill scroll
     }
     if (any) burst.geo.attributes.position.needsUpdate = true;
   }
+  if (roost) {
+    let any = false;
+    for (let i = 0; i < ROOST_N; i++) {
+      if (roost.life[i] <= 0) continue;
+      any = true;
+      roost.life[i] -= dt;
+      const o = i * 3;
+      if (roost.life[i] <= 0) { roost.pos[o + 1] = -100; roost.alpha[i] = 0; continue; }
+      const dragK = Math.max(0, 1 - roost.drag[i] * dt);
+      roost.vel[o] *= dragK;
+      roost.vel[o + 1] = roost.vel[o + 1] * dragK - roost.grav[i] * dt;
+      // Car-frame motion: vz is the backward throw speed at the tyre.
+      // Air drag relaxes it toward world-stationary, which in the
+      // treadmill frame is +carSpeed (dz/dt) — so dust/spray streams
+      // past the car and away, never hanging at the lens. (Adding dz
+      // on top of the throw double-counted and killed every particle
+      // at the camera plane within a few frames.)
+      const carSpeed = dt > 0 ? dz / dt : 0;
+      roost.vel[o + 2] += (carSpeed - roost.vel[o + 2]) * Math.min(1, roost.drag[i] * dt);
+      roost.pos[o] += roost.vel[o] * dt;
+      roost.pos[o + 1] += roost.vel[o + 1] * dt;
+      roost.pos[o + 2] += roost.vel[o + 2] * dt;
+      if (roost.pos[o + 1] < roost.floorY[i]) { roost.pos[o + 1] = roost.floorY[i]; roost.vel[o + 1] = 0; }
+      if (roost.pos[o + 2] > 4.4) { roost.life[i] = 0; roost.pos[o + 1] = -100; roost.alpha[i] = 0; continue; } // kill ~3 m ahead of lens
+      const frac = 1 - roost.life[i] / roost.maxLife[i]; // 0 birth -> 1 death
+      roost.alpha[i] = roost.baseAlpha[i] * Math.pow(Math.sin(Math.PI * Math.min(1, frac)), 0.65);
+      roost.size[i] = roost.baseSize[i] * (1 + roost.grow[i] * frac);
+    }
+    if (any) {
+      roost.geo.attributes.position.needsUpdate = true;
+      roost.geo.attributes.aAlpha.needsUpdate = true;
+      roost.geo.attributes.aSize.needsUpdate = true;
+    }
+  }
+}
+
+// Emit one roost particle. Style comes from main.js per surface:
+// spray = small, ballistic, short-lived; dust = large, buoyant, slow;
+// snow = medium, arcing; smoke = grey, rising. Ring-buffer overwrite
+// of the oldest slot keeps the pool bounded at any emission rate.
+export function emitRoost(x, y, z, o) {
+  if (!roost) return;
+  const i = roost.head;
+  roost.head = (roost.head + 1) % ROOST_N;
+  const p = i * 3;
+  roost.pos[p] = x + (Math.random() - 0.5) * (o.jitter ?? 0.16);
+  roost.pos[p + 1] = y + Math.random() * 0.08;
+  roost.pos[p + 2] = z + (Math.random() - 0.5) * 0.22;
+  roost.vel[p] = o.vx + (Math.random() - 0.5) * (o.vxSpread ?? 0.7);
+  roost.vel[p + 1] = o.vy * (0.65 + Math.random() * 0.7);
+  roost.vel[p + 2] = o.vz * (0.7 + Math.random() * 0.6);
+  const v = 0.86 + Math.random() * 0.24;
+  roost.col[p] = ((o.color >> 16) & 255) / 255 * v;
+  roost.col[p + 1] = ((o.color >> 8) & 255) / 255 * v;
+  roost.col[p + 2] = (o.color & 255) / 255 * v;
+  roost.maxLife[i] = roost.life[i] = o.life * (0.75 + Math.random() * 0.5);
+  roost.baseAlpha[i] = o.alpha * (0.75 + Math.random() * 0.45);
+  roost.baseSize[i] = o.size * (0.7 + Math.random() * 0.6);
+  roost.size[i] = roost.baseSize[i];
+  roost.alpha[i] = 0;
+  roost.grow[i] = o.grow ?? 1.6;
+  roost.grav[i] = o.grav ?? 3;
+  roost.drag[i] = o.drag ?? 1.4;
+  roost.floorY[i] = y - 0.06;
+  roost.geo.attributes.aColor.needsUpdate = true;
+}
+
+export function roostActive() {
+  if (!roost) return 0;
+  let n = 0;
+  for (let i = 0; i < ROOST_N; i++) if (roost.life[i] > 0) n++;
+  return n;
 }
 
 // Claim up to n dead burst particles at (x, y, z), coloured hex with a
@@ -161,10 +278,13 @@ export function particleState() {
   if (ambient) { const n = ambient.drawn === undefined ? AMBIENT_N : ambient.drawn;
     for (let i = 0; i < n; i++) aMaxZ = Math.max(aMaxZ, ambient.pos[i * 3 + 2]); }
   if (burst) for (let i = 0; i < BURST_N; i++) if (burst.life[i] > 0) { bAlive++; bMaxZ = Math.max(bMaxZ, burst.pos[i * 3 + 2]); }
+  let rAlive = 0, rMaxZ = -Infinity;
+  if (roost) for (let i = 0; i < ROOST_N; i++) if (roost.life[i] > 0) { rAlive++; rMaxZ = Math.max(rMaxZ, roost.pos[i * 3 + 2]); }
   return { ambientVisible: ambient ? ambient.points.visible : false,
     ambientDrawn: ambient ? (ambient.drawn ?? AMBIENT_N) : 0,
     ambientMaxZ: aMaxZ === -Infinity ? null : +aMaxZ.toFixed(2),
     ambientSize: ambient ? ambient.points.material.size : null,
     burstAlive: bAlive, burstMaxZ: bMaxZ === -Infinity ? null : +bMaxZ.toFixed(2),
-    burstSize: burst ? burst.points.material.size : null };
+    burstSize: burst ? burst.points.material.size : null,
+    roostAlive: rAlive, roostMaxZ: rMaxZ === -Infinity ? null : +rMaxZ.toFixed(2) };
 }

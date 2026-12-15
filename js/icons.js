@@ -77,3 +77,22 @@ export const ICON_WEATHER = {
   rain: ICON_WX_RAIN, fireflies: ICON_WX_FIREFLIES, mist: ICON_WX_FOG, fog: ICON_WX_FOG,
   clear: ICON_SUN, clearing: ICON_WX_CLEARING,
 };
+
+// v1.11 P5: player avatars as one SVG set in the same icon language
+// (the emoji glyphs rendered differently per device and read as a
+// kids-app tell next to the realistic wheel/showroom). Save data keeps
+// the same avatarId values; js/kids.js glyphs remain only as a text
+// fallback (score-card canvas). Colour comes from currentColor, set
+// from the avatar's own colour by the caller.
+const AV = (inner) => `<svg class="ic avatar-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+export const AVATAR_SVG = {
+  fox: AV('<path d="M5 3l3.5 4L12 5.5 15.5 7 19 3l-.8 8.2c-.5 4.7-3 7.6-6.2 9.3-3.2-1.7-5.7-4.6-6.2-9.3z"/><path d="M8.8 12.2h.01M15.2 12.2h.01" stroke-width="2.6"/><path d="M10.4 16.4c.5.5 2.7.5 3.2 0"/>'),
+  rocket: AV('<path d="M12 2.5c2.8 1.8 4.2 5 4.2 8.6l-4.2 3.4-4.2-3.4c0-3.6 1.4-6.8 4.2-8.6z"/><circle cx="12" cy="8.6" r="1.9"/><path d="M7.8 11.5L4.6 15l3.4.4M16.2 11.5l3.2 3.5-3.4.4M10.2 17.8c.4 1.4 1 2.5 1.8 3.4.8-.9 1.4-2 1.8-3.4"/>'),
+  star: AV('<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.7 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>'),
+  shark: AV('<path d="M3 15.5c3.5-1 6-3.4 7.6-6.8.5 2 .3 3.7-.6 5.3 3-.4 6.4.2 10 1.5-3.8 2.9-8.2 4.2-12.4 3.6C5.6 18.8 4 17.4 3 15.5z"/><path d="M16.8 14.6h.01" stroke-width="2.6"/><path d="M7 18.8c.6 1.2 1.6 2 2.8 2.4"/>'),
+  panda: AV('<circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="12" cy="13" r="7.5"/><ellipse cx="8.8" cy="12.2" rx="1.5" ry="1.9" transform="rotate(-18 8.8 12.2)"/><ellipse cx="15.2" cy="12.2" rx="1.5" ry="1.9" transform="rotate(18 15.2 12.2)"/><path d="M10.6 16.6c.4.5 2.4.5 2.8 0"/>'),
+  robot: AV('<rect x="5" y="8" width="14" height="10.5" rx="2.5"/><path d="M12 8V4.8M9 4.8h6"/><circle cx="12" cy="4" r="1" fill="currentColor" stroke="none"/><path d="M9.2 12.6h.01M14.8 12.6h.01" stroke-width="2.8"/><path d="M9.5 15.8h5M5 12.5H3.4M20.6 12.5H19"/>'),
+  bolt: AV('<path d="M13 2.5L5 13.5h5L9.5 21.5 19 10h-5.4z"/>'),
+  rainbow: AV('<path d="M4 19a8 8 0 0 1 16 0"/><path d="M7.2 19a4.8 4.8 0 0 1 9.6 0"/><path d="M10.4 19a1.6 1.6 0 0 1 3.2 0"/><path d="M2.5 19h19"/>'),
+};
+export function avatarSvg(id) { return AVATAR_SVG[id] || AVATAR_SVG.fox; }
