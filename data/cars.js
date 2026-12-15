@@ -63,7 +63,7 @@ export const CARS = [
     topKmh: 195, zeroTo100: 5.9, accel: 6.3, handling: 1.10, braking: 19,
     grip: 1.05, offroad: 0.50, weightKg: 1380,
     length: 4.81, width: 2.10, height: 1.45,
-    paint: 0x93aec8, paintName: 'Silver Blue',
+    paint: 0x7f9fc0, paintName: 'Silver Blue',
     // Phase F: mirror centre (0, 1.25, -0.09), cluster (-0.18, 0.95, -0.43).
     cockpitEye: { x: -0.36, y: 1.09, z: 0.52 },
     // v1.7.0 Task B: cluster quad x -0.495..-0.225, y 0.897..0.991,

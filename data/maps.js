@@ -24,9 +24,11 @@ export const MAPS = [
   { id: 'city', name: 'Sunset City', tagline: 'SUNSET CITY · ENDLESS DRIVE',
     desc: 'Sunset streets — neon, palms and art-deco shops.',
     difficulty: 'Easy', loose: null, weather: 'Sunset · Clear', road: 'Asphalt', roadGrip: 1.0,
-    sky: { top: 0x180845, mid: 0xd14f9e, hor: 0xffa04f, glow: 0xff9040 }, // v1.10: deeper neon-dusk gradient (Vice-City mood, kid-safe)
-    fog: { color: 0xd98aa8, near: 55, far: 350 }, sun: { color: 0xffab66, intensity: 2.55, dir: [-0.30, 0.17, -1] },
-    hemi: { sky: 0x9a6fd0, ground: 0x4a2c3a, intensity: 0.88 }, exposure: 1.18, fill: 0.45,
+    // v1.11: Vice-City dusk kept, neon saturation pulled back — violet
+    // zenith, mauve mid, amber horizon; fog matches the horizon melt.
+    sky: { top: 0x2c2456, mid: 0xb06a8c, hor: 0xf59a52, glow: 0xff8f4d },
+    fog: { color: 0xcf9a90, near: 55, far: 350 }, sun: { color: 0xffa668, intensity: 2.35, dir: [-0.30, 0.17, -1] },
+    hemi: { sky: 0x7d6fb4, ground: 0x453040, intensity: 0.8 }, exposure: 1.12, fill: 0.38,
     terrain: { color: 0x2b1d33, amp: 0 }, ground: 0x2b1d33, particles: null },
   { id: 'desert', name: 'Desert Dunes', tagline: 'DESERT DUNES · ENDLESS DRIVE',
     desc: 'Sun-baked dunes, mesas and cacti — sand blows across the road.',
@@ -45,9 +47,9 @@ export const MAPS = [
     // so the mountains keep their shading instead of washing to white, lower
     // exposure so the foreground snow stops blowing out, terrain a touch
     // less pure-white so road / banks / trees stay readable.
-    sky: { top: 0x10233a, mid: 0x5d84ac, hor: 0xc4d9ec, glow: 0xd8e8f8 }, // v1.10: deeper alpine blue so peaks read against sky
-    fog: { color: 0x86a4be, near: 66, far: 440 }, sun: { color: 0xdfeaff, intensity: 2.3, dir: [0.35, 0.5, -0.75] },
-    hemi: { sky: 0xcfe0ff, ground: 0x7e8c9e, intensity: 0.68 }, exposure: 0.92, fill: 0.34,
+    sky: { top: 0x2c4f78, mid: 0x6d92b8, hor: 0xcfe0ef, glow: 0xe2eef8 }, // v1.11: daytime alpine blue, peaks still read against it
+    fog: { color: 0x93aec6, near: 66, far: 440 }, sun: { color: 0xdfeaff, intensity: 2.3, dir: [0.35, 0.5, -0.75] },
+    hemi: { sky: 0xcfe0ff, ground: 0x7e8c9e, intensity: 0.62 }, exposure: 0.92, fill: 0.34,
     // Redesign Phase E: fog far 360 -> 480 so the ridge peaks keep their
     // rock shading instead of haze-flattening to white triangles.
     terrain: { color: 0xc7d6e4, amp: 3.6 }, ground: 0xc7d6e4, particles: 'snow' },
@@ -65,8 +67,8 @@ export const MAPS = [
     // 0x5a5a55, hemi sky 0xdfe3df, fog 0xb9c0b9, env ground 0x565a50.
     // Trees/terrain keep their green albedo (terrain 0x4a7a35, frond
     // textures untouched) — only the light on the car goes neutral.
-    sky: { top: 0x14303e, mid: 0x6f9a8c, hor: 0xdce8b0, glow: 0xf2dc96 }, // v1.10: richer teal-green sky, warm clearing glow (neutral hemi below keeps white paint true)
-    fog: { color: 0x8faa88, near: 52, far: 320 }, sun: { color: 0xfff3dd, intensity: 2.4, dir: [-0.2, 0.6, -0.75] },
+    sky: { top: 0x1d4250, mid: 0x7fa393, hor: 0xe6e9b8, glow: 0xf2dc96 }, // v1.11: natural blue-green canopy sky, warm clearing glow (neutral hemi below keeps white paint true)
+    fog: { color: 0x93ac8c, near: 52, far: 320 }, sun: { color: 0xfff3dd, intensity: 2.4, dir: [-0.2, 0.6, -0.75] },
     // FIX GROUP 5 (F4): the white Pocket Rocket's rear bumper still read G-B +11.1
     // (near-neutral paint metric; roof +9.8 / tailgate +9.5 were already in
     // the +/-10 target, and the bright-paint metric was +6.9). The bumper is
@@ -74,7 +76,7 @@ export const MAPS = [
     // hemi ground 0x5a5a55 still carried G-B +5. Neutralising it to
     // 0x5a5a5a (same luminance) takes the green out of that bounce only;
     // sun, sky, fog, env and terrain are untouched (C12 balance preserved).
-    hemi: { sky: 0xdfe3df, ground: 0x5a5a5a, intensity: 0.64 }, exposure: 1.06, fill: 0.32, // v1.10: stronger sun modelling, less flat wash
+    hemi: { sky: 0xdfe3df, ground: 0x5a5a5a, intensity: 0.6 }, exposure: 1.04, fill: 0.32, // v1.11: sun modelling over flat wash
     // Phase E: stronger rolling terrain (clearings + undulation read at speed).
     // Redesign Phase E: fog far 260 -> 340 so the treeline ridges keep
     // their green instead of washing to grey domes.
@@ -82,9 +84,9 @@ export const MAPS = [
   { id: 'highway', name: 'Highway Hills', tagline: 'HIGHWAY HILLS · ENDLESS DRIVE',
     desc: 'Open multi-lane highway through rolling green hills and farms.',
     difficulty: 'Easy', loose: null, weather: 'Clear · Sunny', road: 'Asphalt', roadGrip: 1.0,
-    sky: { top: 0x1c62c2, mid: 0x74bcf2, hor: 0xffeec2, glow: 0xfff0c0 }, // v1.10: vivid motorway blue
-    fog: { color: 0xa2c8e4, near: 74, far: 450 }, sun: { color: 0xfff2d0, intensity: 2.6, dir: [-0.35, 0.6, -0.65] },
-    hemi: { sky: 0xcfe8ff, ground: 0x5a7a3a, intensity: 0.68 }, exposure: 1.04, fill: 0.3,
+    sky: { top: 0x2264b4, mid: 0x7ab8e8, hor: 0xf7e8bc, glow: 0xfff0c0 }, // v1.11: clear motorway blue, slightly desaturated
+    fog: { color: 0xa8c6de, near: 74, far: 450 }, sun: { color: 0xfff2d0, intensity: 2.6, dir: [-0.35, 0.6, -0.65] },
+    hemi: { sky: 0xcfe8ff, ground: 0x5a7a3a, intensity: 0.66 }, exposure: 1.02, fill: 0.3,
     // Phase E: taller rolling hills so the skyline is never a flat plane.
     // Redesign Phase E: amp 2.8 -> 3.2 for more elevation read at speed.
     terrain: { color: 0x528236, amp: 3.5 }, ground: 0x47742c, particles: null },
