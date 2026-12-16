@@ -26,7 +26,7 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
   if (!AC || !musicBus || !sfxBus) return null;
   const musicLevel = AC.createGain(); musicLevel.gain.value = 1;
   musicLevel.connect(musicBus);
-  let mode = 'menu', intensity = 0;
+  let mode = 'menu', intensity = 0, transpose = 1, thin = 0; // WD-089 map/weather colour
   let nextNoteAt = 0, chordIdx = 0, stepInChord = 0;
   let duckUntil = 0, duckTimer = null, notesScheduled = 0;
 
@@ -72,8 +72,8 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
     if (kind === 'powerup') { // sparkle sweep
       const o = AC.createOscillator(), g = AC.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(600, AC.currentTime);
-      o.frequency.exponentialRampToValueAtTime(2400, AC.currentTime + 0.3);
-      g.gain.setValueAtTime(0.12, AC.currentTime);
+      o.frequency.exponentialRampToValueAtTime(1500, AC.currentTime + 0.3); // WD-094 no piercing sweep
+      g.gain.setValueAtTime(0.09, AC.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.32);
       o.connect(g); g.connect(sfxBus); o.start(); o.stop(AC.currentTime + 0.35);
       duck(700);
@@ -84,6 +84,14 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
     duck(900);
     for (const [freq, off] of seq) note(freq, AC.currentTime + off, off === seq[seq.length - 1][1] ? 0.5 : 0.22, 0.15, 'sine', sfxBus);
   }
+  // WD-089: each map gets its own key colour; heavy weather thins
+  // the arrangement (sparser, softer, no hats).
+  const MAP_TRANSPOSE = { city: 1, desert: 0.891, snow: 1.122, forest: 0.944, highway: 1.059 };
+  function setColour(mapId, weatherType, weatherIntensity) {
+    transpose = MAP_TRANSPOSE[mapId] || 1;
+    thin = (weatherType === 'rain' || weatherType === 'fogbank' || weatherType === 'sandstorm')
+      ? Math.min(1, weatherIntensity || 0) : 0;
+  }
   function tick(_dt, newMode, newIntensity) {
     mode = newMode; intensity = Math.max(0, Math.min(1, newIntensity));
     if (AC.state !== 'running') return;
@@ -92,16 +100,16 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
     // Lookahead: schedule notes up to 0.25 s ahead.
     while (nextNoteAt < now + 0.25) {
       const chord = CHORDS[chordIdx];
-      const tone = chord.tones[stepInChord % chord.tones.length];
-      const gap = mode === 'driving' ? 0.45 - 0.17 * intensity : 0.55;
-      const vol = mode === 'driving' ? 0.045 + 0.02 * intensity : 0.05;
-      note(tone, nextNoteAt, 1.1, vol);
+      const tone = chord.tones[stepInChord % chord.tones.length] * transpose;
+      const gap = (mode === 'driving' ? 0.45 - 0.17 * intensity : 0.55) * (1 + 0.55 * thin);
+      const vol = (mode === 'driving' ? 0.045 + 0.02 * intensity : 0.05) * (1 - 0.35 * thin);
+      note(tone, nextNoteAt, 1.1, vol, thin > 0.4 ? 'sine' : 'triangle');
       stepInChord++;
       if (stepInChord % chord.tones.length === 0) chordIdx = (chordIdx + 1) % CHORDS.length;
       if (mode === 'driving') {
         // Bass pulse on each chord change + hat ticks between notes.
-        if (stepInChord % chord.tones.length === 1) note(chord.bass, nextNoteAt, 0.5, 0.035 + 0.05 * intensity, 'triangle'); // v1.9.1 soft bass (was sawtooth)
-        hat(nextNoteAt + gap / 2, 0.022 * intensity); // v1.9.1 softer hats
+        if (stepInChord % chord.tones.length === 1) note(chord.bass * transpose, nextNoteAt, 0.5, (0.035 + 0.05 * intensity) * (1 - 0.3 * thin), 'triangle'); // v1.9.1 soft bass (was sawtooth)
+        if (thin < 0.4) hat(nextNoteAt + gap / 2, 0.022 * intensity); // v1.9.1 softer hats
       }
       nextNoteAt += gap;
     }
@@ -112,5 +120,5 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
       musicBusGain: musicBus.gain ? +musicBus.gain.value.toFixed(3) : null,
       levelGain: +musicLevel.gain.value.toFixed(3) };
   }
-  return { tick, duck, stinger, state };
+  return { tick, duck, stinger, state, setColour };
 }

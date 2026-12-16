@@ -2,7 +2,7 @@
 // Pure functions over the save object (no DOM, no THREE, no network).
 // Everything here is offline/local only (R-38). Unit-testable in node.
 import { xpForLevel, xpToNextLevel, levelForXp, levelReward, roadPassXpForTier, roadPassReward, ROAD_PASS_TIERS } from '../data/progression.js';
-import { DAILY_QUESTS, WEEKLY_CHALLENGES, pickDailyQuests, questById } from '../data/quests.js';
+import { WEEKLY_CHALLENGES, pickDailyQuests, questById } from '../data/quests.js';
 import { rollSpin, spinOddsText } from '../data/spin.js';
 
 export const PRESET_NAMES = ['Ace', 'Zoom', 'Turbo', 'Nova', 'Blaze', 'Comet', 'Dash', 'Sunny', 'Max', 'Luna'];
@@ -53,19 +53,24 @@ export function earnCoins(save, amount) {
 }
 
 // ---- XP / levels (R-22) ----
+export const DUPLICATE_REWARD_COINS = 75;
 export function grantReward(save, reward) {
-  if (!reward) return;
-  if (reward.type === 'coins') { earnCoins(save, reward.amount || 0); return; }
+  if (!reward) return { duplicate: false };
+  if (reward.type === 'coins') { earnCoins(save, reward.amount || 0); return { duplicate: false }; }
   // Phase B (V2 hub): gems — second soft currency, earned in play only
   // (level-ups, day-7 daily login, every 5th Road Pass tier). Never bought.
-  if (reward.type === 'gems') { save.gems = Math.max(0, (save.gems || 0) + (reward.amount || 0)); return; }
+  if (reward.type === 'gems') { save.gems = Math.max(0, (save.gems || 0) + (reward.amount || 0)); return { duplicate: false }; }
   save.collection = save.collection || { stickers: [], paints: [], titles: [] };
-  if (reward.type === 'paint' && !save.collection.paints.includes(reward.id)) save.collection.paints.push(reward.id);
-  if (reward.type === 'sticker' && !save.collection.stickers.includes(reward.id)) save.collection.stickers.push(reward.id);
-  if (reward.type === 'title' && !save.collection.titles.includes(reward.id)) save.collection.titles.push(reward.id);
+  const list = reward.type === 'sticker' ? save.collection.stickers
+    : reward.type === 'title' ? save.collection.titles : save.collection.paints;
   // Wheel rewards are unlocked per-car via the customisation list (stored
   // in collection as a paint-like unlock key 'wheels:<id>').
-  if (reward.type === 'wheels' && !save.collection.paints.includes('wheels:' + reward.id)) save.collection.paints.push('wheels:' + reward.id);
+  const key = reward.type === 'wheels' ? 'wheels:' + reward.id : reward.id;
+  if (!list.includes(key)) { list.push(key); return { duplicate: false }; }
+  // SY-039/041/042: a duplicate cosmetic is never a wasted reward — it
+  // converts to coins (counted toward car unlocks like every grant).
+  earnCoins(save, DUPLICATE_REWARD_COINS);
+  return { duplicate: true, coins: DUPLICATE_REWARD_COINS };
 }
 export function awardXp(save, amount) {
   if (!(amount > 0)) return { gained: 0, levels: [], level: save.level, xp: save.xp };
@@ -99,11 +104,21 @@ export function nextGoal(save) {
 export function ensureQuests(save, dateStr) {
   save.quests = save.quests || { daily: [], weekly: [], lastDailyDate: '', lastWeeklyDate: '' };
   if (!Array.isArray(save.quests.graceDaily)) save.quests.graceDaily = [];
+  if (!Array.isArray(save.quests.weeklyMaps)) save.quests.weeklyMaps = [];
+  // SY-021: a clock set backwards never re-rolls or farms quests.
+  if (save.quests.lastDailyDate && dateStr < save.quests.lastDailyDate) return save.quests;
   if (save.quests.lastDailyDate !== dateStr) {
     // Yesterday's completed-but-unclaimed quests stay claimable one extra
     // day (R-23) — never silently lost. Progress-only quests expire.
     save.quests.graceDaily = (save.quests.daily || []).filter(q => q.done && !q.claimed);
     save.quests.daily = pickDailyQuests(dateStr);
+    // SY-052: "reach 150 km/h" is not a beginner quest (starter top speed
+    // 165, Easy cap ~119) — swap it for a runs quest below level 3.
+    if ((save.level || 1) < 3 && save.quests.daily.some(q => q.id === 'dq-speed-150')
+        && !save.quests.daily.some(q => q.id === 'dq-runs-3')) {
+      save.quests.daily = save.quests.daily.map(q => q.id === 'dq-speed-150'
+        ? { id: 'dq-runs-3', progress: 0, done: false, claimed: false } : q);
+    }
     save.quests.lastDailyDate = dateStr;
   }
   // Weekly: 2 challenges, refreshed on Monday (ISO week key).
@@ -115,6 +130,7 @@ export function ensureQuests(save, dateStr) {
     const pool = [...WEEKLY_CHALLENGES]; const picked = [];
     while (picked.length < 2 && pool.length) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; picked.push(pool.splice(seed % pool.length, 1)[0]); }
     save.quests.weekly = picked.map(q => ({ id: q.id, progress: 0, done: false, claimed: false }));
+    save.quests.weeklyMaps = []; // SY-030 this week's maps start empty
     save.quests.lastWeeklyDate = wk;
   }
   return save.quests;
@@ -154,6 +170,14 @@ export function questProgressMax(save, metric, value) {
   return changed;
 }
 export function questProgressMaps(save, mapIds) {
+  // SY-030: weeklyMaps is the week's distinct-map set (reset with the
+  // weekly quests), so progress survives across runs/days.
+  if (save.quests) {
+    const set = new Set(save.quests.weeklyMaps || []);
+    for (const m of mapIds || []) set.add(m);
+    save.quests.weeklyMaps = [...set];
+    mapIds = save.quests.weeklyMaps;
+  }
   // Weekly "drive on all 5 maps": progress = distinct maps driven this week.
   for (const q of save.quests?.weekly || []) {
     const def = questById(q.id); if (!def || def.metric !== 'mapsDriven' || q.done) continue;
@@ -171,8 +195,10 @@ export function claimQuest(save, id) {
     const def = questById(id); if (!def) return { ok: false, reason: 'Unknown quest.' };
     q.claimed = true;
     earnCoins(save, def.rewardCoins); // Task D: quest coins count toward car unlocks
+    const gems = id.startsWith('wq-') ? 5 : 0; // SY-045 weekly quests drip gems
+    if (gems) save.gems = Math.max(0, (save.gems || 0) + gems);
     const xp = awardXp(save, def.rewardXp);
-    return { ok: true, reason: `Quest complete! +${def.rewardCoins} coins, +${def.rewardXp} XP.`, coins: def.rewardCoins, xp: def.rewardXp, levels: xp.levels };
+    return { ok: true, reason: `Quest complete! +${def.rewardCoins} coins, +${def.rewardXp} XP${gems ? `, +${gems} gems` : ''}.`, coins: def.rewardCoins, xp: def.rewardXp, gems, levels: xp.levels };
   }
   return { ok: false, reason: 'Quest not found.' };
 }
@@ -182,17 +208,13 @@ export function questDef(id) { return questById(id); }
 export function touchStreak(save, todayStr, yesterdayStr) {
   save.streak = save.streak || { count: 0, saves: 1, lastPlayDate: '' };
   const s = save.streak;
-  if (s.lastPlayDate === todayStr) return { count: s.count, changed: false };
+  if (s.lastPlayDate === todayStr || (s.lastPlayDate && todayStr < s.lastPlayDate)) return { count: s.count, changed: false }; // SY-021 clock guard
   if (s.lastPlayDate === yesterdayStr) s.count += 1;
   else if (!s.lastPlayDate) s.count = 1;
   else { /* missed days: PAUSE — count unchanged, never reset (R-25) */ }
-  // One free streak-save token per week, capped at 3 (granted on return
-  // after a gap of 7+ days since the last token grant is tracked loosely
-  // via lastPlayDate: any return after >=7 days earns one, capped at 3).
-  if (s.lastPlayDate && s.lastPlayDate !== yesterdayStr && s.lastPlayDate !== todayStr) {
-    const gap = (new Date(todayStr) - new Date(s.lastPlayDate)) / 86400000;
-    if (gap >= 7) s.saves = Math.min(3, (s.saves || 0) + 1);
-  }
+  // SY-043: streak-save tokens did nothing (the streak never resets, by
+  // design) — they are no longer granted or sold. The saves field stays in
+  // the schema for old saves; nothing reads it as a currency any more.
   s.lastPlayDate = todayStr;
   return { count: s.count, changed: true };
 }
@@ -209,20 +231,31 @@ export function claimRoadPass(save, tier) {
   if (tier > have) return { ok: false, reason: `Tier ${tier} is not unlocked yet — keep earning XP!` };
   if (save.roadPass.claimedTiers.includes(tier)) return { ok: false, reason: 'Already claimed.' };
   const reward = roadPassReward(tier);
-  grantReward(save, reward);
+  const granted = grantReward(save, reward);
   save.roadPass.claimedTiers.push(tier);
   save.roadPass.tier = Math.max(save.roadPass.tier, tier);
-  return { ok: true, reason: `Road Pass Tier ${tier}: ${reward.name}!`, reward };
+  return { ok: true, reason: `Road Pass Tier ${tier}: ${reward.name}${granted.duplicate ? ` (already owned — +${granted.coins} coins instead)` : ''}!`, reward };
 }
 
 // ---- Daily spin (R-26) ----
-export function spinOnce(save, r = Math.random()) {
-  const prize = rollSpin(r);
+export function spinOnce(save, r = Math.random(), pickRand = Math.random) {
+  // SY-040: copy the odds-table entry — mutating it corrupted the shown odds.
+  const prize = { ...rollSpin(r) };
+  save.collection = save.collection || { stickers: [], paints: [], titles: [] };
+  // SY-039: cosmetics are picked from UNOWNED items first; only when the
+  // whole group is owned does grantReward convert the duplicate to coins.
+  const pickUnowned = (items, ownedKeys, keyOf) => {
+    const fresh = items.filter(it => !ownedKeys.includes(keyOf(it)));
+    const pool = fresh.length ? fresh : items;
+    return pool[Math.floor(pickRand() * pool.length)];
+  };
+  let granted = { duplicate: false };
   if (prize.type === 'coins') earnCoins(save, prize.amount || 0); // Task D: spin coins count too
-  else if (prize.type === 'paint') { const p = PAINTS[Math.floor(Math.random() * PAINTS.length)]; grantReward(save, { type: 'paint', id: p.id, name: p.name + ' paint' }); prize.name = p.name + ' paint'; }
-  else if (prize.type === 'sticker') { const s = STICKERS[Math.floor(Math.random() * STICKERS.length)]; grantReward(save, { type: 'sticker', id: s, name: s + ' sticker' }); prize.name = s.replace(/-/g, ' ') + ' sticker'; }
-  else if (prize.type === 'wheels') { const w = WHEEL_STYLES[1 + Math.floor(Math.random() * (WHEEL_STYLES.length - 1))]; grantReward(save, { type: 'wheels', id: w, name: w + ' wheels' }); prize.name = w + ' wheels'; }
-  else if (prize.type === 'title') { grantReward(save, { type: 'title', id: 'spin-star', name: 'Spin Star title' }); prize.name = 'Spin Star title'; }
+  else if (prize.type === 'paint') { const p = pickUnowned(PAINTS, save.collection.paints, x => x.id); granted = grantReward(save, { type: 'paint', id: p.id, name: p.name + ' paint' }); prize.name = p.name + ' paint'; }
+  else if (prize.type === 'sticker') { const s = pickUnowned(STICKERS, save.collection.stickers, x => x); granted = grantReward(save, { type: 'sticker', id: s, name: s + ' sticker' }); prize.name = s.replace(/-/g, ' ') + ' sticker'; }
+  else if (prize.type === 'wheels') { const w = pickUnowned(WHEEL_STYLES.slice(1), save.collection.paints, x => 'wheels:' + x); granted = grantReward(save, { type: 'wheels', id: w, name: w + ' wheels' }); prize.name = w + ' wheels'; }
+  else if (prize.type === 'title') { granted = grantReward(save, { type: 'title', id: 'spin-star', name: 'Spin Star title' }); prize.name = 'Spin Star title'; }
+  if (granted.duplicate) prize.name += ` (already owned — +${granted.coins} coins instead)`;
   save.spin = save.spin || { lastSpinDate: '', spinsAvailable: 0 };
   save.spin.spinsAvailable = Math.max(0, (save.spin.spinsAvailable || 0) - 1);
   return prize;
@@ -244,7 +277,7 @@ export function unlocks(save) {
     customise: save.level >= 2 || bought,
     roadpass: save.level >= 3,
     collection: save.level >= 3,
-    photo: save.level >= 5,
+    photo: save.level >= 3, // SY-035 was level 5 (700 XP) — too late for a headline feature
   };
 }
 export function unlockHint(key) {
@@ -255,7 +288,7 @@ export function unlockHint(key) {
     customise: 'Unlocks at Level 2 or after your first extra car!',
     roadpass: 'Unlocks at Level 3!',
     collection: 'Unlocks at Level 3!',
-    photo: 'Unlocks at Level 5!',
+    photo: 'Unlocks at Level 3!',
   }[key] || 'Keep driving to unlock!';
 }
 

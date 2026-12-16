@@ -6,12 +6,15 @@
 // primary write succeeds, so a torn primary write never poisons it.
 // This module owns the `save` object: it loads (and persists) it at import
 // time, exactly as main.js used to do at its old top-level position.
-import { CARS, carUnlockAt } from '../data/cars.js';
-import { mapById } from '../data/maps.js';
+import { CARS, carUnlockAt, UPGRADES, MAX_UPGRADE_LEVEL } from '../data/cars.js';
+import { MAPS, mapById } from '../data/maps.js';
+import { levelForXp } from '../data/progression.js';
 
 // ================= SAVE (apex_save_v1; migrates legacy apex_best_m) =================
 export const SAVE_KEY = 'apex_save_v1';
-export const SAVE_BACKUP_KEY = 'apex_save_v1_backup'; // C9: previous good save, same v2 schema
+export const SAVE_BACKUP_KEY = 'apex_save_v1_backup'; // previous primary contents (rotated on every persist, SY-003)
+export const SAVE_QUARANTINE_KEY = 'apex_save_future_quarantine'; // SY-001: raw bytes of a newer-schema save, never overwritten
+export const SAVE_PREIMPORT_KEY = 'apex_save_preimport'; // SY-004: undo-import stash
 export const SAVE_VERSION = 5; // Phase B (V2 hub): v5 adds gems (second soft
 // currency, earned in play only), hubMode (the carousel's selected mode),
 // and settings.pipTips (Pip is an optional tip helper only). Old saves
@@ -51,7 +54,42 @@ let saveRecovered = null;
 // Declared up here (not next to persistSave) because the module calls
 // persistSave() at load time, before the later declarations run.
 let persistSuppressed = false;
+let _lastPersistJson = null; // SY-009 (declared early: persistSave runs at import)
 export function suppressPersist() { persistSuppressed = true; }
+// SY-002: every storage touch goes through this adapter. Blocked cookies /
+// private mode / some WebViews throw on localStorage access; the game must
+// still boot and play (in-memory save) instead of dying at import time.
+const _memStore = new Map();
+let storageAvailable = true;
+let lastWriteError = null;
+let writeErrorListener = null;
+export function getSaveStorageState() { return { available: storageAvailable, writeFailed: !!lastWriteError, recovered: saveRecovered }; }
+export function onSaveWriteError(fn) { writeErrorListener = fn; }
+function storageGet(key) {
+  try { return localStorage.getItem(key); }
+  catch (e) { storageAvailable = false; return _memStore.has(key) ? _memStore.get(key) : null; }
+}
+function storageSet(key, value) {
+  try { localStorage.setItem(key, value); _memStore.set(key, value); return true; }
+  catch (e) {
+    storageAvailable = false; _memStore.set(key, value);
+    if (!lastWriteError) { lastWriteError = e; if (writeErrorListener) { try { writeErrorListener(e); } catch (err) { /* listener must not break saving */ } } }
+    console.warn('save write failed', e);
+    return false;
+  }
+}
+function storageRemove(key) {
+  _memStore.delete(key);
+  try { localStorage.removeItem(key); } catch (e) { storageAvailable = false; }
+}
+function storageKeys() {
+  const keys = new Set(_memStore.keys());
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) keys.add(k); } }
+  catch (e) { storageAvailable = false; }
+  return [...keys];
+}
+// SY-010: another tab wrote the save — stop this (stale) tab overwriting it.
+export function noteExternalSaveChange() { persistSuppressed = true; }
 export function getSaveRecovered() { return saveRecovered; } // C9: 'backup' | 'fresh' | null — surfaced to the player at boot
 // v1.7.0 Task D: cars granted by the lifetime-coins migration inside
 // ensureSaveFields() (boot load, save import, profile restore). The
@@ -67,6 +105,7 @@ export const DEFAULT_SETTINGS = {
   // fresh installs). main.js calls applyDeviceGraphicsDefaults() once at
   // boot; it stamps 1 either way, so a later manual choice is preserved.
   gfxProfileVersion: 0,
+  gfxExplicit: false, // SY-015: player picked a preset by hand (device defaults must not override)
   camera: 'chase', sensitivity: 1.0,
   controls: 'wheel', reduceMotion: false, muted: false, // m9: mute is a persisted setting
   // v1.7.0 Weather Director: weather follows the map + distance driven
@@ -74,7 +113,7 @@ export const DEFAULT_SETTINGS = {
   // global `rain` toggle is gone — it rained in the desert. Old saves
   // migrate in ensureSaveFields(): `rain` is dropped, weatherMode
   // defaults to 'auto'.
-  weatherMode: 'auto', // 'auto' | 'calm'
+  weatherMode: 'auto', // 'auto' | 'calm' | 'wild' (WD-109)
   // Redesign Phase F: adaptive quality — when on, a slow device steps the
   // EFFECTIVE graphics level down (and back up on recovery) at runtime.
   // The chosen graphics preset is never changed or saved over; the drop
@@ -83,7 +122,7 @@ export const DEFAULT_SETTINGS = {
   // Phase 3 (kids rebuild): new settings keys (design.md s5). Merged into
   // every save by ensureSaveFields, so old saves pick up the defaults.
   hudScale: 'M', textSize: 'M', colorblind: false, easyMode: false, tilt: false,
-  haptics: true, breakReminder: false, musicMuted: false, musicVol: 0.5, photoQuality: 'high',
+  haptics: true, breakReminder: false, musicMuted: false,
   // Phase B (V2 hub): Pip is an optional tip helper only — on by default,
   // off hides Pip from the tips ticker and the tutorial bubbles.
   pipTips: true,
@@ -105,6 +144,11 @@ export const DEFAULT_SETTINGS = {
   // the car's top; Easy Mode turns both on automatically. headlights is
   // the persisted headlights state (L key / HUD button toggles it live).
   laneAssist: false, speedLimit: false, headlights: false,
+  // v1.12 Phase 3 (UR-001 headache comfort): comfortCam softens FOV
+  // speed-kick, steering camera lead and shake (default ON — calmer for
+  // everyone, Reduce Motion stays the stronger setting); brightness is
+  // an exposure multiplier (0.9 soft / 1 normal / 1.1 bright).
+  comfortCam: true, brightness: 1,
   // v1.7.0 Task G: UI language ('en' | 'ur', Urdu is RTL). Core UI is
   // translated (js/i18n.js); deep content falls back to English.
   language: 'en',
@@ -146,8 +190,13 @@ export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
   if (version >= 1) return { applied: false, reason: 'already-set' };
   st.gfxProfileVersion = 1;
   if (!isEntryMobileDevice(device)) return { applied: false, reason: 'desktop' };
+  // SY-016: an old/imported save whose graphics differ from the shipped
+  // defaults was chosen deliberately — never silently overwrite it.
+  const untouched = !st.gfxExplicit && st.graphics === 'high' && st.resScale === 1
+    && st.shadows !== false && st.bloomOn !== false && st.particles === 'high';
+  if (!untouched) return { applied: false, reason: 'manual-preserved' };
   st.graphics = 'low';
-  st.resScale = 0.75;
+  st.resScale = 0.85; // v1.12: Low direct-render funds a sharper start (was 0.75)
   st.shadows = false;
   st.bloomOn = false;
   st.particles = 'low';
@@ -168,6 +217,62 @@ export function defaultStats() {
     sandstormsSurvived: 0, rainSurvived: 0, mistBestM: 0,
     rainDistanceM: 0, totalAscentM: 0 };
 }
+
+// SY-005/006/007: one sanitiser pass for every loaded/imported/restored
+// save. A field that can be repaired is repaired (clamped/coerced), never
+// a reason to reject the whole save; strings that reach innerHTML are
+// stripped of markup characters here AND escaped at render in main.js.
+const _num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+const _int = (v, lo, hi, d = lo) => Math.max(lo, Math.min(hi, Math.floor(_num(v, d))));
+export function sanitizeName(v, fallback = 'Ace') {
+  const clean = String(v == null ? '' : v).replace(/[<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+  return clean || fallback;
+}
+const _strList = (v, max = 200) => [...new Set((Array.isArray(v) ? v : []).filter(x => typeof x === 'string').map(x => x.slice(0, 64)))].slice(0, max);
+const _dateStr = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
+const AVATAR_IDS = ['fox', 'rocket', 'star', 'shark', 'panda', 'robot', 'bolt', 'rainbow'];
+const _hex = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : d);
+function sanitizeSettings(st) {
+  delete st.rain; delete st.musicVol; delete st.photoQuality; // SY-026 dead keys
+  for (const k of ['master', 'engine', 'music', 'sfx', 'ambience', 'ui']) {
+    st[k] = Math.max(0, Math.min(1, _num(st[k], DEFAULT_SETTINGS[k])));
+  }
+  st.sensitivity = Math.max(0.5, Math.min(2, _num(st.sensitivity, 1)));
+  if (!['chase', 'cockpit'].includes(st.camera)) st.camera = 'chase';
+  if (!['wheel', 'buttons'].includes(st.controls)) st.controls = 'wheel';
+  if (!['S', 'M', 'L'].includes(st.hudScale)) st.hudScale = 'M';
+  if (!['S', 'M', 'L'].includes(st.textSize)) st.textSize = 'M';
+  if (!['auto', 'calm', 'wild'].includes(st.weatherMode)) st.weatherMode = 'auto'; // WD-109
+  if (!['en', 'ur'].includes(st.language)) st.language = 'en';
+  if (!['low', 'medium', 'high', 'ultra'].includes(st.graphics)) st.graphics = 'high';
+  st.gfxProfileVersion = _int(st.gfxProfileVersion, 0, 99, 0);
+  if (!['high', 'low', 'off'].includes(st.particles)) st.particles = 'high';
+  if (!['unlimited', '60', '30'].includes(st.fpsCap)) st.fpsCap = 'unlimited';
+  if (!['kmh', 'mph'].includes(st.speedUnits)) st.speedUnits = 'kmh';
+  if (!['S', 'M', 'L'].includes(st.touchSize)) st.touchSize = 'M';
+  if (![1, 0.85, 0.75, 0.5].includes(st.resScale)) st.resScale = 1;
+  if (![0.9, 1, 1.1].includes(st.brightness)) st.brightness = 1;
+  for (const k of ['adaptive', 'shadows', 'bloomOn', 'fpsCounter', 'autoAccel', 'highContrast',
+    'subtitles', 'laneAssist', 'speedLimit', 'headlights', 'reduceMotion', 'muted', 'colorblind',
+    'easyMode', 'tilt', 'haptics', 'breakReminder', 'musicMuted', 'pipTips', 'gfxExplicit', 'comfortCam']) st[k] = !!st[k];
+  // Key bindings: strings, no duplicates (a duplicate falls back to default).
+  st.keys = { ...DEFAULT_SETTINGS.keys, ...(st.keys && typeof st.keys === 'object' ? st.keys : {}) };
+  const seenCodes = new Set();
+  for (const k of Object.keys(DEFAULT_SETTINGS.keys)) {
+    if (typeof st.keys[k] !== 'string' || !st.keys[k] || seenCodes.has(st.keys[k])) st.keys[k] = DEFAULT_SETTINGS.keys[k];
+    seenCodes.add(st.keys[k]);
+  }
+  st.gamepadMap = { ...DEFAULT_SETTINGS.gamepadMap, ...(st.gamepadMap && typeof st.gamepadMap === 'object' ? st.gamepadMap : {}) };
+  for (const k of Object.keys(DEFAULT_SETTINGS.gamepadMap)) st.gamepadMap[k] = _int(st.gamepadMap[k], 0, 16, DEFAULT_SETTINGS.gamepadMap[k]);
+  return st;
+}
+function sanitizeQuestList(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter(q => q && typeof q === 'object' && typeof q.id === 'string')
+    .slice(0, 12)
+    .map(q => ({ id: q.id.slice(0, 48), progress: Math.max(0, _num(q.progress, 0)), done: !!q.done, claimed: !!q.claimed }));
+}
+
 // Fill every field a newer version expects; v1 saves migrate in place —
 // the wallet, cars, upgrades, missions and bests are never wiped.
 export function ensureSaveFields(sv) {
@@ -175,19 +280,47 @@ export function ensureSaveFields(sv) {
   sv.v = SAVE_VERSION;
   // m12: a v1 save (or any save) lacking best/coherent numbers used to
   // leave save.best undefined, and Math.max(undefined, dist) is NaN.
-  if (typeof sv.coins !== 'number' || !isFinite(sv.coins)) sv.coins = 0;
-  if (typeof sv.best !== 'number' || !isFinite(sv.best)) sv.best = 0;
+  sv.coins = _int(sv.coins, 0, 100000000, 0);
+  sv.best = _int(sv.best, 0, 100000000, 0);
+  delete sv._exportedAt; delete sv._appVersion; // SY-013 export metadata, not save state
   // Phase B (V2 hub): gems — second soft currency, earned in play only
   // (level-ups, day-7 daily login, every 5th Road Pass tier). Old saves
   // start at 0; nothing else changes.
-  if (typeof sv.gems !== 'number' || !isFinite(sv.gems) || sv.gems < 0) sv.gems = 0;
+  sv.gems = _int(sv.gems, 0, 1000000, 0);
   // Phase B: the hub mode carousel's selected mode (endless | mission |
   // timetrial | freedrive). Unknown values fall back to endless.
   if (!['endless', 'mission', 'timetrial', 'freedrive', 'checkpoint', 'daily', 'convoy', 'coinrush'].includes(sv.hubMode)) sv.hubMode = 'endless';
-  sv.upgrades = sv.upgrades || {}; sv.missions = sv.missions || {};
-  sv.bestByMap = sv.bestByMap || {}; sv.bestTimeByMap = sv.bestTimeByMap || {};
+  if (!sv.upgrades || typeof sv.upgrades !== 'object' || Array.isArray(sv.upgrades)) sv.upgrades = {};
+  for (const car of CARS) {
+    const lv = sv.upgrades[car.id];
+    if (!lv || typeof lv !== 'object' || Array.isArray(lv)) { delete sv.upgrades[car.id]; continue; }
+    for (const track of UPGRADES) lv[track.id] = _int(lv[track.id], 0, MAX_UPGRADE_LEVEL, 0);
+    for (const k of Object.keys(lv)) if (!UPGRADES.some(t => t.id === k)) delete lv[k];
+  }
+  for (const k of Object.keys(sv.upgrades)) if (!CARS.some(c => c.id === k)) delete sv.upgrades[k];
+  if (!sv.missions || typeof sv.missions !== 'object' || Array.isArray(sv.missions)) sv.missions = {};
+  for (const k of Object.keys(sv.missions)) {
+    const m = sv.missions[k];
+    if (!m || typeof m !== 'object') { delete sv.missions[k]; continue; }
+    m.completed = !!m.completed;
+    if (typeof m.best !== 'number' || !isFinite(m.best) || m.best < 0) delete m.best;
+  }
+  if (!sv.bestByMap || typeof sv.bestByMap !== 'object' || Array.isArray(sv.bestByMap)) sv.bestByMap = {};
+  if (!sv.bestTimeByMap || typeof sv.bestTimeByMap !== 'object' || Array.isArray(sv.bestTimeByMap)) sv.bestTimeByMap = {};
   for (const k of Object.keys(sv.bestByMap)) {
-    if (typeof sv.bestByMap[k] !== 'number' || !isFinite(sv.bestByMap[k])) sv.bestByMap[k] = 0;
+    if (!MAPS.some(m => m.id === k)) { delete sv.bestByMap[k]; continue; }
+    sv.bestByMap[k] = _int(sv.bestByMap[k], 0, 100000000, 0);
+  }
+  for (const k of Object.keys(sv.bestTimeByMap)) {
+    const v = sv.bestTimeByMap[k];
+    if (!MAPS.some(m => m.id === k) || typeof v !== 'number' || !isFinite(v) || v <= 0) delete sv.bestTimeByMap[k];
+  }
+  // GP-061: per-mode best distances (mission/TT completions record too,
+  // and a Free Drive cruise no longer inflates the Endless best).
+  if (!sv.bestByMode || typeof sv.bestByMode !== 'object' || Array.isArray(sv.bestByMode)) sv.bestByMode = {};
+  for (const k of Object.keys(sv.bestByMode)) {
+    if (!['endless','mission','timetrial','freedrive','checkpoint','daily','convoy','coinrush'].includes(k)) { delete sv.bestByMode[k]; continue; }
+    sv.bestByMode[k] = _int(sv.bestByMode[k], 0, 100000000, 0);
   }
   sv.selectedMap = mapById(sv.selectedMap).id;
   // v1.7.0 Task D: owned is always a clean list of real car ids (an old
@@ -202,41 +335,31 @@ export function ensureSaveFields(sv) {
   // to defaults, volumes clamp to 0..1, and the nested key maps are always
   // fresh copies (never the DEFAULT_SETTINGS object itself, which a later
   // rebind would otherwise mutate for every save).
-  const st = sv.settings;
-  // v1.7.0: drop the legacy global rain toggle wherever it came from
-  // (old save, imported file) and normalise the Weather Director mode.
-  delete st.rain;
-  if (!['auto', 'calm'].includes(st.weatherMode)) st.weatherMode = 'auto';
-  if (!['en', 'ur'].includes(st.language)) st.language = 'en'; // Task G i18n
-  // v1.9.0: graphics preset incl. Ultra; unknown values fall back to
-  // High. gfxProfileVersion is a non-negative integer (0 = device
-  // defaults not applied yet — main.js stamps it at boot, see above).
-  if (!['low', 'medium', 'high', 'ultra'].includes(st.graphics)) st.graphics = 'high';
-  st.gfxProfileVersion = (typeof st.gfxProfileVersion === 'number' && isFinite(st.gfxProfileVersion) && st.gfxProfileVersion > 0)
-    ? Math.floor(st.gfxProfileVersion) : 0;
-  st.adaptive = !!st.adaptive;
-  if (!['high', 'low', 'off'].includes(st.particles)) st.particles = 'high';
-  if (!['unlimited', '60', '30'].includes(st.fpsCap)) st.fpsCap = 'unlimited';
-  if (!['kmh', 'mph'].includes(st.speedUnits)) st.speedUnits = 'kmh';
-  if (!['S', 'M', 'L'].includes(st.touchSize)) st.touchSize = 'M';
-  if (typeof st.resScale !== 'number' || ![1, 0.75, 0.5].includes(st.resScale)) st.resScale = 1;
-  for (const k of ['ambience', 'ui']) {
-    if (typeof st[k] !== 'number' || !isFinite(st[k])) st[k] = DEFAULT_SETTINGS[k];
-    else st[k] = Math.max(0, Math.min(1, st[k]));
+  sanitizeSettings(sv.settings); // SY-007 every settings key normalised
+  if (!sv.achievements || typeof sv.achievements !== 'object' || Array.isArray(sv.achievements)) sv.achievements = {};
+  for (const k of Object.keys(sv.achievements)) {
+    if (typeof sv.achievements[k] !== 'number' || !isFinite(sv.achievements[k])) delete sv.achievements[k];
   }
-  for (const k of ['shadows', 'bloomOn', 'fpsCounter', 'autoAccel', 'highContrast', 'subtitles', 'laneAssist', 'speedLimit', 'headlights']) st[k] = !!st[k];
-  st.keys = { ...DEFAULT_SETTINGS.keys, ...(st.keys && typeof st.keys === 'object' ? st.keys : {}) };
-  st.gamepadMap = { ...DEFAULT_SETTINGS.gamepadMap, ...(st.gamepadMap && typeof st.gamepadMap === 'object' ? st.gamepadMap : {}) };
-  sv.achievements = sv.achievements || {};
   // Phase E (V2 overhaul): achievements the player has already SEEN on the
   // Achievements screen. A freshly unlocked achievement (in achievements
   // but not in achievementsSeen) gets the NEW badge + claim animation once,
   // then it is marked seen. Old saves start with an empty list — every
   // achievement they already hold shows NEW once, which is honest: they
   // never saw the badge before.
-  if (!Array.isArray(sv.achievementsSeen)) sv.achievementsSeen = [];
+  // SY-023: a save that predates achievementsSeen has already "seen" its
+  // achievements in every way that matters — seed seen from held ones.
+  if (!Array.isArray(sv.achievementsSeen)) sv.achievementsSeen = Object.keys(sv.achievements);
+  sv.achievementsSeen = _strList(sv.achievementsSeen);
   sv.stats = { ...defaultStats(), ...(sv.stats || {}) };
-  sv.stats.mapsDriven = sv.stats.mapsDriven || {};
+  if (!sv.stats.mapsDriven || typeof sv.stats.mapsDriven !== 'object' || Array.isArray(sv.stats.mapsDriven)) sv.stats.mapsDriven = {};
+  for (const k of Object.keys(sv.stats)) {
+    if (k === 'mapsDriven' || k === 'weatherByType') continue;
+    sv.stats[k] = Math.max(0, _num(sv.stats[k], 0));
+  }
+  for (const k of Object.keys(sv.stats.mapsDriven)) {
+    if (!MAPS.some(m => m.id === k) || !sv.stats.mapsDriven[k]) delete sv.stats.mapsDriven[k];
+    else sv.stats.mapsDriven[k] = true;
+  }
   // Task G: sanitise lifetime weather stats + first-time weather tips
   // already seen (weatherSeen[type] = true; old saves start unseen, so
   // each weather teaches once, then never again).
@@ -267,77 +390,150 @@ export function ensureSaveFields(sv) {
       granted.push(car.id);
     }
   }
-  if (granted.length) migrationUnlocks = granted;
+  if (granted.length) migrationUnlocks = [...new Set([...migrationUnlocks, ...granted])]; // SY-024 append, never overwrite
   if (!sv.owned.includes(sv.selected)) sv.selected = 'pocket_rocket';
-  sv.daily = { lastClaim: '', streak: 0, ...(sv.daily || {}) };
+  sv.daily = { lastClaim: '', streak: 0, ...(sv.daily && typeof sv.daily === 'object' ? sv.daily : {}) };
+  sv.daily.lastClaim = _dateStr(sv.daily.lastClaim);
+  sv.daily.streak = _int(sv.daily.streak, 0, 100000, 0);
   // Phase 3 (kids rebuild): v3 fields (design.md s5). Every field gets a
   // default when missing, so v1/v2 saves migrate without losing anything.
   // Phase A (V2): car ids were renamed (see LEGACY_CAR_IDS above);
   // migrateCarIds() at the top of ensureSaveFields() maps old
   // owned/selected/upgrades/custom/ghosts keys to the new ids.
-  sv.profile = { name: 'Ace', avatarId: 'fox', helmetColor: '#ff5d8f', createdAt: Date.now(), firstRunDone: false, ...(sv.profile || {}) };
-  if (typeof sv.xp !== 'number' || !isFinite(sv.xp) || sv.xp < 0) sv.xp = 0;
-  if (typeof sv.level !== 'number' || !isFinite(sv.level) || sv.level < 1) sv.level = 1;
-  sv.level = Math.min(50, Math.floor(sv.level));
-  sv.roadPass = { tier: 0, claimedTiers: [], ...(sv.roadPass || {}) };
+  sv.profile = { name: 'Ace', avatarId: 'fox', helmetColor: '#ff5d8f', createdAt: Date.now(), firstRunDone: false, onboarded: false, ...(sv.profile && typeof sv.profile === 'object' ? sv.profile : {}) };
+  sv.profile.name = sanitizeName(sv.profile.name);
+  if (!AVATAR_IDS.includes(sv.profile.avatarId)) sv.profile.avatarId = 'fox';
+  sv.profile.helmetColor = _hex(sv.profile.helmetColor, '#ff5d8f');
+  sv.profile.createdAt = _int(sv.profile.createdAt, 0, 9999999999999, Date.now());
+  sv.profile.firstRunDone = !!sv.profile.firstRunDone;
+  sv.profile.onboarded = !!sv.profile.onboarded;
+  if (typeof sv.profile._pid !== 'string') delete sv.profile._pid;
+  sv.xp = _int(sv.xp, 0, 100000000, 0);
+  sv.level = levelForXp(sv.xp); // SY-025 xp is the source of truth
+  sv.roadPass = { tier: 0, claimedTiers: [], ...(sv.roadPass && typeof sv.roadPass === 'object' ? sv.roadPass : {}) };
+  sv.roadPass.tier = _int(sv.roadPass.tier, 0, 30, 0);
   // Phase F: today's Daily Challenge best ({date, code, mapId, best}).
   // Old saves start empty — no best yet, which the Events screen and the
   // leaderboard show honestly as "no run yet today".
   if (!sv.dailyChallenge || typeof sv.dailyChallenge !== 'object') sv.dailyChallenge = { date: '', code: '', mapId: '', best: 0 };
-  if (typeof sv.dailyChallenge.best !== 'number' || !isFinite(sv.dailyChallenge.best)) sv.dailyChallenge.best = 0;
-  if (!Array.isArray(sv.roadPass.claimedTiers)) sv.roadPass.claimedTiers = [];
-  sv.quests = { daily: [], weekly: [], lastDailyDate: '', lastWeeklyDate: '', ...(sv.quests || {}) };
-  if (!Array.isArray(sv.quests.daily)) sv.quests.daily = [];
-  if (!Array.isArray(sv.quests.weekly)) sv.quests.weekly = [];
-  sv.streak = { count: 0, saves: 1, lastPlayDate: '', ...(sv.streak || {}) };
-  sv.spin = { lastSpinDate: '', spinsAvailable: 0, ...(sv.spin || {}) };
+  sv.dailyChallenge.best = _int(sv.dailyChallenge.best, 0, 100000000, 0);
+  sv.dailyChallenge.date = _dateStr(sv.dailyChallenge.date);
+  sv.dailyChallenge.code = typeof sv.dailyChallenge.code === 'string' ? sv.dailyChallenge.code.slice(0, 16) : '';
+  sv.dailyChallenge.mapId = MAPS.some(m => m.id === sv.dailyChallenge.mapId) ? sv.dailyChallenge.mapId : '';
+  sv.roadPass.claimedTiers = [...new Set((Array.isArray(sv.roadPass.claimedTiers) ? sv.roadPass.claimedTiers : [])
+    .map(t => _int(t, 0, 30, 0)).filter(t => t >= 1))].sort((a, b) => a - b);
+  sv.quests = { daily: [], weekly: [], graceDaily: [], weeklyMaps: [], lastDailyDate: '', lastWeeklyDate: '', ...(sv.quests && typeof sv.quests === 'object' ? sv.quests : {}) };
+  sv.quests.daily = sanitizeQuestList(sv.quests.daily);
+  sv.quests.weekly = sanitizeQuestList(sv.quests.weekly);
+  sv.quests.graceDaily = sanitizeQuestList(sv.quests.graceDaily);
+  // SY-030: maps driven THIS week (reset with the weekly quests in kids.js).
+  sv.quests.weeklyMaps = [...new Set((Array.isArray(sv.quests.weeklyMaps) ? sv.quests.weeklyMaps : []).filter(id => MAPS.some(m => m.id === id)))];
+  sv.quests.lastDailyDate = _dateStr(sv.quests.lastDailyDate);
+  sv.quests.lastWeeklyDate = _dateStr(sv.quests.lastWeeklyDate);
+  sv.streak = { count: 0, saves: 1, lastPlayDate: '', ...(sv.streak && typeof sv.streak === 'object' ? sv.streak : {}) };
+  sv.streak.count = _int(sv.streak.count, 0, 100000, 0);
+  sv.streak.saves = _int(sv.streak.saves, 0, 3, 0);
+  sv.streak.lastPlayDate = _dateStr(sv.streak.lastPlayDate);
+  sv.spin = { lastSpinDate: '', spinsAvailable: 0, ...(sv.spin && typeof sv.spin === 'object' ? sv.spin : {}) };
+  sv.spin.lastSpinDate = _dateStr(sv.spin.lastSpinDate);
+  sv.spin.spinsAvailable = _int(sv.spin.spinsAvailable, 0, 99, 0);
   // Per-car customisation defaults = the car's current paint/finish.
-  sv.custom = sv.custom || {};
+  if (!sv.custom || typeof sv.custom !== 'object' || Array.isArray(sv.custom)) sv.custom = {};
   for (const c of CARS) {
-    if (!sv.custom[c.id] || typeof sv.custom[c.id] !== 'object') {
+    if (!sv.custom[c.id] || typeof sv.custom[c.id] !== 'object' || Array.isArray(sv.custom[c.id])) {
       sv.custom[c.id] = { paint: c.paintName, finish: 'gloss', wheels: 'standard', underglow: null, spoiler: false, plate: 'APX 001', stickers: [], flame: null, tint: 'clear' };
     }
+    const cu = sv.custom[c.id];
+    if (typeof cu.paint !== 'string' || !cu.paint) cu.paint = c.paintName;
+    if (!['gloss', 'matte', 'metallic', 'chameleon'].includes(cu.finish)) cu.finish = 'gloss';
+    if (!['standard', 'sport', 'chrome', 'neon', 'off-road', 'gold'].includes(cu.wheels)) cu.wheels = 'standard';
+    cu.underglow = cu.underglow === null ? null : _hex(cu.underglow, null);
+    cu.spoiler = !!cu.spoiler;
+    cu.plate = sanitizeName(cu.plate, 'APX 001').slice(0, 12);
+    cu.stickers = _strList(cu.stickers, 10);
+    cu.flame = cu.flame === null ? null : _hex(cu.flame, null);
+    if (!['clear', 'light', 'dark'].includes(cu.tint)) cu.tint = 'clear';
   }
-  sv.collection = { stickers: [], paints: [], titles: [], ...(sv.collection || {}) };
-  sv.ghosts = sv.ghosts || {};
-  sv.profiles = Array.isArray(sv.profiles) ? sv.profiles : [];
-  sv.challengeSeeds = { lastSeed: '', ...(sv.challengeSeeds || {}) };
+  sv.collection = { stickers: [], paints: [], titles: [], ...(sv.collection && typeof sv.collection === 'object' ? sv.collection : {}) };
+  sv.collection.stickers = _strList(sv.collection.stickers);
+  sv.collection.paints = _strList(sv.collection.paints);
+  sv.collection.titles = _strList(sv.collection.titles);
+  if (!sv.ghosts || typeof sv.ghosts !== 'object' || Array.isArray(sv.ghosts)) sv.ghosts = {};
+  for (const k of Object.keys(sv.ghosts)) { // SY-022 bounded ghost storage
+    if (!/^(city|desert|snow|forest|highway)_(endless|mission|timetrial|freedrive|checkpoint|daily|convoy|coinrush)$/.test(k)) { delete sv.ghosts[k]; continue; }
+    const g = sv.ghosts[k];
+    if (!g || typeof g !== 'object' || !Array.isArray(g.path)) { delete sv.ghosts[k]; continue; }
+    g.path = g.path.slice(0, 400).map(x => Math.round(Math.max(-6, Math.min(6, _num(x, 0))) * 100) / 100); // SY-022 rounded
+    g.distance = _int(g.distance, 0, 100000000, 0);
+    g.time = Math.max(0, _num(g.time, 0));
+    if (typeof g.step !== 'number' || !isFinite(g.step) || g.step <= 0) delete g.step;
+  }
+  sv.profiles = (Array.isArray(sv.profiles) ? sv.profiles : []).filter(pr => pr && typeof pr === 'object').slice(0, 4);
+  for (const pr of sv.profiles) {
+    pr.name = sanitizeName(pr.name, 'Player');
+    if (!AVATAR_IDS.includes(pr.avatarId)) pr.avatarId = 'star';
+    if (pr.profile && typeof pr.profile === 'object') {
+      pr.profile.name = sanitizeName(pr.profile.name, pr.name);
+      if (!AVATAR_IDS.includes(pr.profile.avatarId)) pr.profile.avatarId = pr.avatarId;
+      pr.profile.helmetColor = _hex(pr.profile.helmetColor, '#ff5d8f');
+    }
+  }
+  sv.challengeSeeds = { lastSeed: '', ...(sv.challengeSeeds && typeof sv.challengeSeeds === 'object' ? sv.challengeSeeds : {}) };
+  sv.challengeSeeds.lastSeed = typeof sv.challengeSeeds.lastSeed === 'string' ? sv.challengeSeeds.lastSeed.slice(0, 16) : '';
   sv.tutorialDone = !!sv.tutorialDone;
-  sv.unlocked = { modes: false, quests: false, upgrades: false, roadpass: false, collection: false, photo: false, ...(sv.unlocked || {}) };
+  sv.unlocked = { modes: false, quests: false, upgrades: false, roadpass: false, collection: false, photo: false, ...(sv.unlocked && typeof sv.unlocked === 'object' ? sv.unlocked : {}) };
+  for (const k of Object.keys(sv.unlocked)) sv.unlocked[k] = !!sv.unlocked[k];
+  sv._seenScreens = _strList(sv._seenScreens, 40); // SY-015 declared + normalised
+  sv.lastSeenAt = _int(sv.lastSeenAt, 0, 9999999999999, 0); // SY-021 clock guard
   return sv;
 }
 export function loadSave() {
   // C9: one bad field (or a torn write) used to wipe the whole save. The
   // primary is now validated first; on failure the backup slot is tried
   // before falling back to a fresh profile, and the player is told.
-  const tryLoad = raw => {
+  // SY-001: a save from a NEWER schema (v > SAVE_VERSION) is never
+  // overwritten by this build: its raw bytes are quarantined, this session
+  // boots fresh in memory with persists suppressed, and the player is told
+  // to update the game. Downgrading must not destroy progress.
+  const parseRaw = raw => {
     if (!raw) return null;
-    let s;
-    try { s = JSON.parse(raw); } catch (e) { return null; } // torn write — try the next slot
-    if (s && (s.v === 1 || s.v === 2 || s.v === 3 || s.v === 4 || s.v === 5) && Array.isArray(s.owned) && typeof s.coins === 'number') {
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  };
+  const tryLoad = raw => {
+    const s = parseRaw(raw);
+    if (s && [1, 2, 3, 4, 5].includes(s.v) && Array.isArray(s.owned) && typeof s.coins === 'number') {
       return ensureSaveFields(s);
     }
     return null;
   };
-  try {
-    // T2 fix (R-48): only warn when a save key EXISTS but is unparseable/
-    // invalid. A fresh install (no keys at all) must log zero save warnings.
-    const primaryRaw = localStorage.getItem(SAVE_KEY);
-    const primary = tryLoad(primaryRaw);
-    if (primary) return primary;
-    if (primaryRaw !== null) console.warn('primary save invalid, trying backup');
-    const backupRaw = localStorage.getItem(SAVE_BACKUP_KEY);
-    const backup = tryLoad(backupRaw);
-    if (backup) { saveRecovered = 'backup'; return backup; }
-    if (backupRaw !== null) console.warn('backup save invalid, no usable save found, starting fresh');
-  } catch (e) { console.warn('save read failed', e); }
+  const primaryRaw = storageGet(SAVE_KEY);
+  const backupRaw = storageGet(SAVE_BACKUP_KEY);
+  const futureRaw = [primaryRaw, backupRaw].find(raw => {
+    const s = parseRaw(raw);
+    return s && typeof s.v === 'number' && s.v > SAVE_VERSION;
+  });
+  if (futureRaw) {
+    if (!storageGet(SAVE_QUARANTINE_KEY)) storageSet(SAVE_QUARANTINE_KEY, futureRaw);
+    saveRecovered = 'future';
+    persistSuppressed = true; // read-only session: never overwrite the newer save
+    return ensureSaveFields({
+      v: SAVE_VERSION, coins: 0, owned: ['pocket_rocket'], selected: 'pocket_rocket',
+      best: 0, upgrades: {}, missions: {}, bestByMap: {}, bestTimeByMap: {}, selectedMap: 'city',
+    });
+  }
+  const primary = tryLoad(primaryRaw);
+  if (primary) return primary;
+  if (primaryRaw !== null) console.warn('primary save invalid, trying backup');
+  const backup = tryLoad(backupRaw);
+  if (backup) { saveRecovered = 'backup'; return backup; }
+  if (backupRaw !== null) console.warn('backup save invalid, no usable save found, starting fresh');
   // Only report a damaged save when there WAS something to read — a
   // genuine first run (no keys at all) is not damage.
-  if (localStorage.getItem(SAVE_KEY) || localStorage.getItem(SAVE_BACKUP_KEY)) saveRecovered = 'fresh';
+  if (primaryRaw || backupRaw) saveRecovered = 'fresh';
   // First run (or pre-v1 save): keep the old best-distance key, nothing is lost.
   return ensureSaveFields({
     v: SAVE_VERSION, coins: 0, owned: ['pocket_rocket'], selected: 'pocket_rocket',
-    best: +(localStorage.getItem('apex_best_m') || 0), upgrades: {}, missions: {},
+    best: +(storageGet('apex_best_m') || 0), upgrades: {}, missions: {},
     bestByMap: {}, bestTimeByMap: {}, selectedMap: 'city',
   });
 }
@@ -345,16 +541,22 @@ export const save = loadSave();
 // (main.js restores the persisted mute state from save.settings.muted.)
 persistSave(); // make the v1 file (and any migration) durable on first boot
 export function persistSave() {
-  if (persistSuppressed) return;
-  try {
-    if (save.stats) save.stats.maxWallet = Math.max(save.stats.maxWallet || 0, save.coins);
-    const json = JSON.stringify(save);
-    localStorage.setItem(SAVE_KEY, json);
-    // C9: backup slot — the last good save, written only after the primary
-    // write succeeded, so a torn primary write never poisons the backup.
-    try { localStorage.setItem(SAVE_BACKUP_KEY, json); } catch (e) { console.warn('backup save write failed', e); }
-    localStorage.setItem('apex_best_m', String(save.best)); // keep the legacy key in sync
-  } catch (e) { console.warn('save write failed', e); }
+  if (persistSuppressed) return false;
+  if (save.stats) save.stats.maxWallet = Math.max(save.stats.maxWallet || 0, save.coins);
+  save.lastSeenAt = Date.now(); // SY-021
+  let json;
+  try { json = JSON.stringify(save); } catch (e) { console.warn('save serialise failed', e); return false; }
+  if (json === _lastPersistJson) return true; // SY-009 unchanged: skip the writes
+  // SY-003: rotate — the backup slot holds the PREVIOUS primary contents,
+  // so a bad in-memory state cannot poison both slots in one persist.
+  const prev = storageGet(SAVE_KEY);
+  if (prev && prev !== json) storageSet(SAVE_BACKUP_KEY, prev);
+  const ok = storageSet(SAVE_KEY, json); // SY-008 failure surfaces via onSaveWriteError
+  if (ok) {
+    _lastPersistJson = json;
+    if (storageGet('apex_best_m') !== String(save.best)) storageSet('apex_best_m', String(save.best));
+  }
+  return ok;
 }
 
 // Phase D (Settings 2.0 — Profile and Data): export / import / full reset.
@@ -367,23 +569,61 @@ export function persistSave() {
 export function validateSaveObject(s) {
   return !!(s && [1, 2, 3, 4, 5].includes(s.v) && Array.isArray(s.owned) && typeof s.coins === 'number' && isFinite(s.coins));
 }
-export function exportSaveJSON() { return JSON.stringify(save); }
+// SY-004: summary for the confirm dialog, without touching the live save.
+export function previewSaveJSON(text) {
+  let s;
+  try { s = JSON.parse(text); } catch (e) { return { ok: false, error: 'That file is not valid JSON.' }; }
+  if (s && typeof s.v === 'number' && s.v > SAVE_VERSION) {
+    return { ok: false, error: 'That save is from a newer version of Apex Cockpit — update the game first. Your current save was not touched.' };
+  }
+  if (!validateSaveObject(s)) return { ok: false, error: 'That file is not an Apex Cockpit save.' };
+  const clean = ensureSaveFields(JSON.parse(JSON.stringify(s)));
+  return { ok: true, summary: {
+    name: clean.profile.name, level: clean.level, coins: clean.coins,
+    cars: clean.owned.length, version: s.v, exportedAt: s._exportedAt || null,
+  } };
+}
+export function exportSaveJSON(appVersion) {
+  // SY-013: dated metadata inside the file (stripped again on load).
+  return JSON.stringify({ ...save, _exportedAt: new Date().toISOString(), _appVersion: appVersion || null });
+}
 export function importSaveJSON(text) {
   let s;
   try { s = JSON.parse(text); } catch (e) { return { ok: false, error: 'That file is not valid JSON.' }; }
+  if (s && typeof s.v === 'number' && s.v > SAVE_VERSION) {
+    return { ok: false, error: 'That save is from a newer version of Apex Cockpit — update the game first.' };
+  }
   if (!validateSaveObject(s)) return { ok: false, error: 'That file is not an Apex Cockpit save.' };
+  // SY-004: stash the current save so the import can be undone.
+  try { storageSet(SAVE_PREIMPORT_KEY, JSON.stringify(save)); } catch (e) { /* undo is best-effort */ }
   const migrated = ensureSaveFields(s);
   for (const k of Object.keys(save)) delete save[k];
   Object.assign(save, migrated);
+  _lastPersistJson = null;
   persistSave();
+  return { ok: true, canUndo: !!storageGet(SAVE_PREIMPORT_KEY) };
+}
+export function undoImportSave() {
+  const raw = storageGet(SAVE_PREIMPORT_KEY);
+  if (!raw) return { ok: false, error: 'No import to undo.' };
+  let s;
+  try { s = JSON.parse(raw); } catch (e) { return { ok: false, error: 'The undo stash is damaged.' }; }
+  if (!validateSaveObject(s)) return { ok: false, error: 'The undo stash is not a save.' };
+  const restored = ensureSaveFields(s);
+  for (const k of Object.keys(save)) delete save[k];
+  Object.assign(save, restored);
+  _lastPersistJson = null;
+  persistSave();
+  storageRemove(SAVE_PREIMPORT_KEY);
   return { ok: true };
 }
-// Full reset: removes every save key (primary, backup, legacy best) — the
-// caller reloads, and the next boot starts at onboarding with a fresh save.
+export function hasUndoImport() { return !!storageGet(SAVE_PREIMPORT_KEY); }
+// Full reset: removes every Apex key (save slots, legacy best, quarantine,
+// undo stash, benchmark flag — SY-020) — the caller reloads, and the next
+// boot starts at onboarding with a fresh save.
 export function wipeSaveKeys() {
-  try {
-    localStorage.removeItem(SAVE_KEY);
-    localStorage.removeItem(SAVE_BACKUP_KEY);
-    localStorage.removeItem('apex_best_m');
-  } catch (e) { console.warn('save wipe failed', e); }
+  for (const k of storageKeys()) {
+    if (k.startsWith('apex_save') || k.startsWith('apex_best') || k.startsWith('apex-cockpit')) storageRemove(k);
+  }
+  _lastPersistJson = null;
 }

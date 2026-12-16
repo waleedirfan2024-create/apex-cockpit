@@ -34,8 +34,8 @@ const ALL_MAPS = MAP_IDS;
 export const MIN_FIRST_EVENT_M = 350;   // first event never starts before this
 export const MIN_WARN_SECONDS = 2.5;    // warning is shown at least this long
 export const MAX_WARN_SECONDS = 8;      // slow/stopped car: start anyway after this
-export const GLOBAL_COOLDOWN_M = 160;   // quiet road after every event (metres)
-export const GLOBAL_COOLDOWN_SECONDS = 5;
+export const GLOBAL_COOLDOWN_M = 260;   // quiet road after every event (metres, WD-031)
+export const GLOBAL_COOLDOWN_SECONDS = 8;
 export const PATCH_CHANCE_CAP = 0.08;   // loose-patch chance bonus never exceeds this
 export const TRAFFIC_SPEED_CAP = 1.25;  // traffic speed multiplier ceiling
 
@@ -73,45 +73,45 @@ function def(id, maps, category, minStage, weight, cooldownM, warnM, durationS, 
 
 export const EVENT_DEFS = Object.freeze({
   // --- Every map -----------------------------------------------------------
-  wave:       def('wave', ALL_MAPS, 'hazard', 2, 6, 2600, 140, 14, 2, { sound: 'horn' }),
+  wave:       def('wave', ALL_MAPS, 'wonder', 1, 6, 2600, 120, 14, 0, { sound: 'horn' }), // WD-036 friendly, never blocks
   cointrail:  def('cointrail', ALL_MAPS, 'reward', 1, 10, 1500, 90, 12, 0),
   bonuslane:  def('bonuslane', ALL_MAPS, 'reward', 1, 6, 2400, 110, 14, 0),
-  pacecar:    def('pacecar', ALL_MAPS, 'hazard', 2, 5, 3000, 130, 16, 1, { sound: 'horn' }),
+  pacecar:    def('pacecar', ALL_MAPS, 'hazard', 2, 5, 4000, 130, 16, 1, { sound: 'horn' }),
   daynight:   def('daynight', ALL_MAPS, 'wonder', 1, 4, 4200, 120, 20, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced', sound: 'chime' }),
-  convoy:     def('convoy', ALL_MAPS, 'hazard', 3, 5, 3400, 150, 18, 2, { sound: 'horn' }),
+  convoy:     def('convoy', ALL_MAPS, 'hazard', 3, 5, 4600, 150, 18, 2, { sound: 'horn' }),
 
   // --- Desert Dunes --------------------------------------------------------
   oasis:      def('oasis', ['desert'], 'wonder', 1, 6, 3000, 110, 14, 0),
   ramp:       def('ramp', ['desert'], 'reward', 1, 6, 2200, 110, 8, 0,
     { reduceMotion: 'gentle' }),
-  tumbleweed: def('tumbleweed', ['desert'], 'hazard', 2, 7, 2000, 100, 10, 1),
+  tumbleweed: def('tumbleweed', ['desert'], 'hazard', 2, 7, 3000, 100, 10, 1),
   camel:      def('camel', ['desert'], 'wonder', 1, 6, 2800, 100, 12, 0,
-    { reduceMotion: 'gentle' }),
+    { reduceMotion: 'gentle', sound: 'camel' }),
   roadrunner: def('roadrunner', ['desert'], 'wonder', 1, 5, 2400, 80, 8, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
   eagle:      def('eagle', ['desert'], 'wonder', 1, 5, 2600, 90, 12, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
-  sanddrift:  def('sanddrift', ['desert'], 'hazard', 2, 6, 2400, 120, 12, 1,
+  sanddrift:  def('sanddrift', ['desert'], 'hazard', 2, 6, 3400, 120, 12, 1,
     { lowQuality: 'reduced' }),
 
   // --- Forest Trail --------------------------------------------------------
   log:        def('log', ['forest'], 'wonder', 1, 5, 2600, 100, 10, 0),
   bridge:     def('bridge', ['forest'], 'wonder', 1, 6, 3200, 130, 14, 0),
   deer:       def('deer', ['forest'], 'wonder', 1, 6, 2800, 100, 10, 0,
-    { reduceMotion: 'gentle' }),
+    { reduceMotion: 'gentle', sound: 'deer' }),
   rabbit:     def('rabbit', ['forest'], 'wonder', 1, 5, 2200, 80, 8, 0,
-    { reduceMotion: 'gentle', lowQuality: 'reduced' }),
+    { reduceMotion: 'gentle', lowQuality: 'reduced', sound: 'nature' }),
   butterflies: def('butterflies', ['forest'], 'wonder', 1, 6, 2000, 80, 12, 0,
     { reduceMotion: 'gentle', lowQuality: 'off' }),
-  branch:     def('branch', ['forest'], 'hazard', 2, 6, 2400, 110, 10, 1),
+  branch:     def('branch', ['forest'], 'hazard', 2, 6, 3400, 110, 10, 1),
 
   // --- Snow Peaks ----------------------------------------------------------
   goats:      def('goats', ['snow'], 'wonder', 1, 6, 2800, 100, 12, 0,
-    { reduceMotion: 'gentle' }),
+    { reduceMotion: 'gentle', sound: 'goat' }),
   fox:        def('fox', ['snow'], 'wonder', 1, 5, 2600, 90, 10, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
-  snowdrift:  def('snowdrift', ['snow'], 'hazard', 2, 6, 2400, 120, 12, 1,
+  snowdrift:  def('snowdrift', ['snow'], 'hazard', 2, 6, 3400, 120, 12, 1,
     { lowQuality: 'reduced' }),
   snowcloud:  def('snowcloud', ['snow'], 'wonder', 1, 5, 3000, 110, 16, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
@@ -119,22 +119,40 @@ export const EVENT_DEFS = Object.freeze({
   // --- Sunset City ---------------------------------------------------------
   citywalkers: def('citywalkers', ['city'], 'wonder', 1, 6, 2400, 100, 12, 0,
     { reduceMotion: 'gentle' }),
-  construction: def('construction', ['city'], 'hazard', 2, 6, 2800, 140, 16, 2),
+  construction: def('construction', ['city'], 'hazard', 2, 6, 3600, 140, 16, 1), // WD-037 one outer lane
   market:     def('market', ['city'], 'wonder', 1, 6, 3000, 110, 14, 0),
   pigeons:    def('pigeons', ['city'], 'wonder', 1, 6, 2000, 80, 8, 0,
-    { reduceMotion: 'gentle', lowQuality: 'reduced' }),
+    { reduceMotion: 'gentle', lowQuality: 'reduced', sound: 'pigeon' }),
 
   // --- Highway -------------------------------------------------------------
   restarea:   def('restarea', ['highway'], 'reward', 1, 5, 3600, 140, 16, 0),
   balloons:   def('balloons', ['highway'], 'wonder', 1, 5, 3000, 110, 16, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
   sheep:      def('sheep', ['highway'], 'wonder', 1, 6, 2800, 100, 12, 0,
-    { reduceMotion: 'gentle' }),
+    { reduceMotion: 'gentle', sound: 'sheep' }),
   tractor:    def('tractor', ['highway'], 'wonder', 1, 6, 2600, 110, 14, 0,
     { reduceMotion: 'gentle' }),
-  roadworks:  def('roadworks', ['highway'], 'hazard', 2, 6, 2800, 140, 16, 1),
+  roadworks:  def('roadworks', ['highway'], 'hazard', 2, 6, 3600, 140, 16, 1),
   rainbow:    def('rainbow', ['highway'], 'wonder', 1, 4, 4200, 120, 18, 0,
     { lowQuality: 'reduced', sound: 'chime' }),
+
+  // --- Living-world crossings (v1.12 Phase 2, WD-097/099/100) ----------
+  // Animals/people cross AHEAD with a warning and always escape in
+  // time (never hittable, kid-safe); category wonder = Calm-friendly.
+  // The falling tree is a hazard: it lands on the shoulder/outer-lane
+  // edge only, centre + far lane always free (needsFreeLane checks).
+  fallingtree: def('fallingtree', ['forest'], 'hazard', 2, 6, 4200, 150, 14, 1,
+    { sound: 'creak' }),
+  deercross:  def('deercross', ['forest'], 'wonder', 1, 6, 3600, 140, 14, 0,
+    { reduceMotion: 'gentle', sound: 'deer' }),
+  goatcross:  def('goatcross', ['snow'], 'wonder', 1, 6, 3600, 140, 14, 0,
+    { reduceMotion: 'gentle', sound: 'goat' }),
+  sheepcross: def('sheepcross', ['highway'], 'wonder', 1, 6, 3600, 140, 14, 0,
+    { reduceMotion: 'gentle', sound: 'sheep' }),
+  camelcross: def('camelcross', ['desert'], 'wonder', 1, 6, 4000, 150, 16, 0,
+    { reduceMotion: 'gentle', sound: 'camel' }),
+  crosswalk:  def('crosswalk', ['city'], 'wonder', 1, 6, 3600, 130, 14, 0,
+    { reduceMotion: 'gentle', sound: 'chime' }),
 });
 
 export const EVENT_IDS = Object.freeze(Object.keys(EVENT_DEFS));
@@ -176,6 +194,10 @@ export function validateEventDefs() {
       errors.push(id + ': wonder/reward should be calmAllowed');
     }
     if (!d.titleKey || !d.tipKey || !d.sound) errors.push(id + ': missing titleKey/tipKey/sound');
+    // WD-111 kid-safety checklist: crossings are wonders (escape is
+    // guaranteed by the executor), hazards always warn >= 100 m.
+    if (/cross$/.test(id) && d.category !== 'wonder') errors.push(id + ': crossing must be wonder');
+    if (d.category === 'hazard' && d.warnM < 100) errors.push(id + ': hazard warnM < 100');
   }
   for (const mapId of MAP_IDS) {
     if (MAP_EVENT_IDS[mapId].length < 4) errors.push(mapId + ': fewer than 4 events');
@@ -196,8 +218,8 @@ export const DIFFICULTY_STAGES = Object.freeze([
   { stage: 1, fromM: 0,    trafficIntervalMul: 1.00, trafficSpeedMul: 1.00, patchChanceAdd: 0.00, hazardWeightMul: 0.60, rewardMul: 1.00, eventGapMul: 1.15 },
   { stage: 2, fromM: 800,  trafficIntervalMul: 0.94, trafficSpeedMul: 1.05, patchChanceAdd: 0.02, hazardWeightMul: 0.85, rewardMul: 1.05, eventGapMul: 1.05 },
   { stage: 3, fromM: 2000, trafficIntervalMul: 0.88, trafficSpeedMul: 1.10, patchChanceAdd: 0.04, hazardWeightMul: 1.00, rewardMul: 1.10, eventGapMul: 1.00 },
-  { stage: 4, fromM: 4000, trafficIntervalMul: 0.82, trafficSpeedMul: 1.16, patchChanceAdd: 0.06, hazardWeightMul: 1.15, rewardMul: 1.15, eventGapMul: 0.94 },
-  { stage: 5, fromM: 7000, trafficIntervalMul: 0.76, trafficSpeedMul: 1.22, patchChanceAdd: 0.08, hazardWeightMul: 1.30, rewardMul: 1.20, eventGapMul: 0.88 },
+  { stage: 4, fromM: 4000, trafficIntervalMul: 0.82, trafficSpeedMul: 1.16, patchChanceAdd: 0.06, hazardWeightMul: 1.08, rewardMul: 1.15, eventGapMul: 0.98 },
+  { stage: 5, fromM: 7000, trafficIntervalMul: 0.76, trafficSpeedMul: 1.22, patchChanceAdd: 0.08, hazardWeightMul: 1.15, rewardMul: 1.20, eventGapMul: 0.95 },
 ].map(s => Object.freeze(s)));
 
 function stageCapFor(opts) {
@@ -274,6 +296,11 @@ export function createWorldDirector(opts) {
   let rng = mulberry32(normalizeSeed(o.seed));
   let seedValue = o.seed;
   let lastType = null;              // most recently started type (no repeats)
+  const recentTypes = [];           // WD-034 last 3 types, down-weighted
+  let pendingWarned = false;        // WD-044 warn once per pending event
+  let softUntilM = 0;               // WD-042 crash-aware softening
+  let lastCtx = {};                 // last update context (weather etc.)
+  let lastSpeedKmh = 0;
   let pendingType = null;           // scheduled type in forecast/warning/cooldown
   let warnT = 0, activeT = 0, cooldownT = 0;
   let cooldownUntilM = 0;
@@ -289,7 +316,7 @@ export function createWorldDirector(opts) {
     phase: 'forecast', // forecast | warning | active | cooldown
     type: null,        // warning/active type (null in forecast/cooldown)
     def: null,
-    justWarned: false, justStarted: false, justEnded: false, clearedType: null,
+    justWarned: false, justRewarned: false, justStarted: false, justEnded: false, clearedType: null,
     stage: 1,
     difficulty: null,
     counts: null,
@@ -321,6 +348,19 @@ export function createWorldDirector(opts) {
       if (defn.category === 'hazard') w *= 0.8;
       else if (defn.category === 'reward') w *= 1.1;
     }
+    if (d.mode === 'checkpoint' || d.mode === 'daily') { // WD-053
+      if (defn.category === 'hazard') w *= 0.75;
+      else if (defn.category === 'reward') w *= 1.15;
+    }
+    if (d.mode === 'timetrial' && defn.category === 'hazard') w *= 0.55; // fairness cap
+    // WD-035: generic all-map events fade after stage 2 so each map
+    // keeps its own identity; map-specific events rise.
+    if (defn.maps.length > 1 && diff.stage >= 3) w *= 0.7;
+    else if (defn.maps.length === 1 && diff.stage >= 3) w *= 1.25;
+    // WD-034: soft anti-repeat window over the last three types.
+    const ri = recentTypes.indexOf(defn.id);
+    if (ri === 0) w *= 0.2; else if (ri === 1) w *= 0.45; else if (ri === 2) w *= 0.7;
+    if (d.distance < softUntilM && defn.category === 'hazard') w *= 0.35; // WD-042
     if (d.freeDrive) w *= defn.category === 'hazard' ? 0.5 : 1.3;
     if (d.easyMode && defn.category === 'hazard') w *= 0.6;
     return w;
@@ -353,10 +393,22 @@ export function createWorldDirector(opts) {
     return null;
   }
 
+  const CONTEXT_BLOCK = { // WD-045 wonders that need clear weather
+    butterflies: 1, eagle: 1, balloons: 1, rainbow: 1,
+    deercross: 1, goatcross: 1, sheepcross: 1, camelcross: 1, crosswalk: 1,
+  };
+  function contextBlocked(defn, ctx) {
+    if (defn.id === 'daynight' && ctx.isDay === false) return true; // WD-046
+    if (defn.id === 'rainbow') return !(ctx.recentRain || !ctx.weatherType);
+    if (CONTEXT_BLOCK[defn.id] && ctx.weatherHazard) return true;
+    return false;
+  }
   function eligible(defn, atM, diff, excludeLast) {
     if (excludeLast && defn.id === lastType) return false;
     if (d.calm && !defn.calmAllowed) return false;
     if (defn.minStage > diff.stage) return false;
+    if (defn.category === 'hazard' && atM < 1500) return false; // WD-043 grace
+    if (contextBlocked(defn, lastCtx)) return false;
     const lastEnd = lastEndByType[defn.id];
     if (lastEnd != null && atM - lastEnd < defn.cooldownM) return false;
     return true;
@@ -365,11 +417,16 @@ export function createWorldDirector(opts) {
   // Schedule the pending event to start at/after fromM + gap.
   function schedule(fromM, first) {
     const gapMul = difficultyAt(fromM, d).eventGapMul;
+    // WD-031: longer gaps, scaled with speed so the quiet time between
+    // events stays ~30 s+ at any speed (active duty <= ~30%).
+    const speedScale = Math.min(1.8, Math.max(1, lastSpeedKmh / 100));
+    const soft = fromM < softUntilM ? 1.35 : 1;
     const gap = first
       ? MIN_FIRST_EVENT_M + rng() * 300
-      : (380 + rng() * 320) * gapMul;
+      : (750 + rng() * 450) * gapMul * speedScale * soft;
     d.nextAtM = fromM + gap;
     pendingType = pickType(d.nextAtM);
+    pendingWarned = false;
     if (!pendingType) {
       // Everything is on cooldown / gated (very defensive): push the
       // start further out and try once more, then fall back to a coin
@@ -387,6 +444,8 @@ export function createWorldDirector(opts) {
     startDistance = distance;
     d.lastEventDistance = distance;
     lastType = type;
+    recentTypes.unshift(type); if (recentTypes.length > 3) recentTypes.pop();
+    pendingWarned = false;
     d.justStarted = true;
     d.counts.total++;
     d.counts[d.def.category]++;
@@ -425,6 +484,10 @@ export function createWorldDirector(opts) {
   // May this event warn/start under the current context?
   function arbitrationBlocked(defn, ctx) {
     if (ctx.weatherWarning) return true; // warnings never overlap
+    if (contextBlocked(defn, ctx)) return true; // WD-045/046
+    // WD-025: wonders/rewards would pop in inside sandstorm fog — defer
+    // them until it clears (the storm itself is never changed).
+    if (ctx.sandstorm && defn.category !== 'hazard') return true;
     if (defn.category === 'hazard') {
       if (ctx.weatherHazard || ctx.invulnerable || ctx.tutorial) return true;
       if (defn.needsFreeLane && ctx.freeLaneAvailable === false) return true;
@@ -442,8 +505,10 @@ export function createWorldDirector(opts) {
     d.warningProgress = 0;
     const defn = EVENT_DEFS[pendingType];
     d.nextAtM = distance + (defn ? defn.warnM : 100) + 60 + rng() * 60;
-    if (!defn || (d.calm && !defn.calmAllowed) || !worldEventAllowed(pendingType, d.mapId)) {
+    if (!defn || (d.calm && !defn.calmAllowed) || !worldEventAllowed(pendingType, d.mapId) ||
+        contextBlocked(defn, lastCtx)) {
       pendingType = pickType(d.nextAtM) || 'cointrail';
+      pendingWarned = false;
     }
   }
 
@@ -458,6 +523,7 @@ export function createWorldDirector(opts) {
     if (r.seed != null) seedValue = r.seed;
     rng = mulberry32(normalizeSeed(seedValue));
     lastType = null;
+    recentTypes.length = 0; pendingWarned = false; softUntilM = 0; lastCtx = {};
     pendingType = null;
     warnT = activeT = cooldownT = 0;
     for (const k in lastEndByType) delete lastEndByType[k];
@@ -539,7 +605,7 @@ export function createWorldDirector(opts) {
       d.def = defn;
       d.phase = 'warning';
       warnT = 0;
-      d.justWarned = true;
+      d.justWarned = true; pendingWarned = true;
       d.warningProgress = 0;
     }
     return { ok: true, reason: 'ok', type: id };
@@ -558,11 +624,26 @@ export function createWorldDirector(opts) {
     return { ok: true, reason: 'ok', type: was || null };
   };
 
+  // WD-042: a crash softens the next ~1.5 km (fewer hazards, longer gaps).
+  d.noteCrash = function noteCrash() { softUntilM = d.distance + 1500; };
+  // WD-039: executor could not place the event fairly — put it back
+  // into forecast instead of starting an empty banner.
+  d.deferStart = function deferStart() {
+    if (d.phase !== 'active') return false;
+    pendingType = d.type; pendingWarned = true;
+    d.type = null; d.def = null; d.phase = 'forecast';
+    d.nextAtM = d.distance + 220 + rng() * 120;
+    d.justStarted = false;
+    return true;
+  };
+
   d.update = function update(dt, distance, context) {
     const ctx = context || {};
     const step = Math.max(0, +dt || 0);
     d.distance = Math.max(0, +distance || 0);
-    d.justWarned = d.justStarted = d.justEnded = false;
+    if (ctx.speedKmh !== undefined) lastSpeedKmh = ctx.speedKmh;
+    lastCtx = ctx;
+    d.justWarned = d.justRewarned = d.justStarted = d.justEnded = false;
     d.clearedType = null;
     refreshDifficulty();
 
@@ -578,7 +659,9 @@ export function createWorldDirector(opts) {
         d.def = defn;
         d.phase = 'warning';
         warnT = 0;
-        d.justWarned = true;
+        // WD-044: full warning once; re-warnings after a defer are silent.
+        if (pendingWarned) d.justRewarned = true; else d.justWarned = true;
+        pendingWarned = true;
         d.warningProgress = 0;
         break; // warning time starts accumulating next frame
       }
@@ -596,7 +679,10 @@ export function createWorldDirector(opts) {
       if (d.phase === 'active') {
         activeT += step;
         d.activeProgress = Math.min(1, activeT / d.def.durationS);
-        if (activeT >= d.def.durationS) endEvent(d.distance);
+        // WD-032: slow players keep the event until its actor has
+        // actually passed (executor sets ctx.holdActive), capped.
+        const hold = ctx.holdActive && activeT < d.def.durationS + 16;
+        if (activeT >= d.def.durationS && !hold) endEvent(d.distance);
         break;
       }
       // cooldown

@@ -22,7 +22,7 @@ export const ICON_COINS = S('<circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a
 // Phase A (A6c): a real gold coin — used for the wallet / HUD coin counters
 // (the old white ● dot read as a bullet, not a coin). Explicit gold fills so
 // it stays gold whatever text colour surrounds it.
-export const ICON_COIN = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg>`;
+export const ICON_COIN = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#f5b921" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg>`;
 export const ICON_GHOST = S('<path d="M6 20v-7a6 6 0 0 1 12 0v7l-2-1.6-2 1.6-2-1.6L10 20l-2-1.6z"/>');
 export const ICON_TROPHY = S('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M10 17h4"/>');
 export const ICON_LOCK = S('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
@@ -35,7 +35,7 @@ export const ICON_CHECK = S('<path d="M4 12.5l5 5L20 6.5"/>');
 // Gem: faceted crystal (cyan fill, darker stroke) — the second soft
 // currency, visually distinct from the gold coin. Bell/gear/home/user/map/
 // bag/flag/calendar/chev are the hub top bar + bottom nav icon set.
-export const ICON_GEM = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 5L12 20 3.5 9z" fill="#35d0ff" stroke="#1ea8d8" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5z" fill="none" stroke="#0b1020" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+export const ICON_GEM = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 5L12 20 3.5 9z" fill="#38b6e3" stroke="#1ea8d8" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5z" fill="none" stroke="#0b1020" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 export const ICON_BELL = S('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>');
 export const ICON_GEAR = S('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>');
 export const ICON_HOME = S('<path d="M3.5 11L12 3.5 20.5 11v8.5a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19.5z"/>');

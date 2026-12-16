@@ -31,11 +31,11 @@ export const HILL_PROFILES = {
   // (1.5 * 2 * noiseAmp / cell), the true worst case at full envelope.
   city: null, // exactly flat, forever
   // Desert: big long dune ridges / "sand hill" climbs, +-6.5 m.
-  desert: { components: [[4.6, 400], [1.4, 240], [0.25, 130]], noise: [0.22, 110], ramp: 300 },
+  desert: { components: [[5.0, 400], [1.5, 240], [0.25, 130]], noise: [0.22, 110], ramp: 300 },
   // Forest: rolling hills, shorter and steeper-feeling, +-4.5 m.
-  forest: { components: [[3.0, 280], [1.1, 190], [0.25, 120]], noise: [0.15, 90], ramp: 260 },
+  forest: { components: [[3.3, 280], [1.2, 190], [0.25, 120]], noise: [0.15, 90], ramp: 260 },
   // Snow: moderate mountain grades, +-4.9 m.
-  snow: { components: [[3.4, 320], [1.1, 190], [0.22, 120]], noise: [0.15, 100], ramp: 280 },
+  snow: { components: [[3.8, 320], [1.25, 190], [0.22, 120]], noise: [0.15, 100], ramp: 280 },
   // Highway: gentle rises only, +-3.8 m, max ~5.2 degrees.
   highway: { components: [[2.6, 340], [0.9, 200], [0.2, 120]], noise: [0.12, 100], ramp: 300 },
 };
