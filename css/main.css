@@ -3401,7 +3401,9 @@ body.gfx-low #wheel{backdrop-filter:none;-webkit-backdrop-filter:none;}
   .hud-tl-row{gap:6px;}
   #hud-topleft .icon-btn{pointer-events:auto;}
   #btn-pause{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:13px;}
-  #hud-map,#hud-hill,#hud-mission,#hud-combo,#hud-assist,#hud-lights,#hud-drift{display:none !important;}
+  #hud-map,#hud-hill,#hud-mission,#hud-combo{display:none !important;}
+  /* UI-116: assist/lights/drift chips show on phone too — they only
+     appear while active, small, at the right edge */
   #hud-objective{position:fixed;top:calc(6px + var(--safe-t));left:calc(156px + var(--safe-l));
     width:max-content;max-width:min(205px,25vw);height:44px;padding:5px 10px;border-radius:13px;
     font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -3782,3 +3784,263 @@ body.high-contrast #nitro-touch{color:#ffc65c!important;}
 #gas.on{background:radial-gradient(circle at 50% 32%,rgba(24,84,50,.95),rgba(8,40,24,.96) 75%);}
 #brake.on{background:radial-gradient(circle at 50% 32%,rgba(96,26,36,.95),rgba(48,10,16,.96) 75%);}
 body.high-contrast #gas,body.high-contrast #brake{background:rgba(3,5,14,.97);}
+
+/* =====================================================================
+   v1.12.0 Phase 4 — UI/HUD/notifications/Urdu-RTL fixes.
+   UR-002: notifications NEVER centre-screen over the road. Toasts,
+   popups and event banners live in a small semi-transparent strip at
+   the TOP EDGE; one toast at a time (js/ui.js). Menus/icons are NOT
+   redesigned (UR-006) — bugs, overlaps and readability only.
+   ===================================================================== */
+/* ---- top-edge notification strip (UR-002, UI-126..132, UI-180) ---- */
+#ach-toast{position:fixed;top:calc(62px + var(--safe-t));left:50%;transform:translateX(-50%);
+  z-index:95;display:flex;flex-direction:column;align-items:center;gap:4px;
+  pointer-events:none;width:max-content;max-width:min(460px,72vw);}
+.toast-item{font-size:13.5px;font-weight:700;line-height:1.3;padding:7px 14px;border-radius:999px;
+  background:rgba(8,12,24,.72);border:1px solid rgba(255,211,77,.45);color:#fff;text-align:center;
+  max-width:min(460px,72vw);box-shadow:0 6px 18px rgba(0,0,0,.35);
+  animation:toastIn .25s ease-out both;}
+@keyframes toastIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+#popup-layer{position:fixed;top:calc(106px + var(--safe-t));left:50%;transform:translateX(-50%);
+  z-index:94;display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:none;
+  width:max-content;max-width:min(440px,70vw);text-align:center;}
+.popup{font-size:19px;font-weight:900;line-height:1.15;color:var(--gold-soft,#ffd34d);
+  background:rgba(8,12,24,.62);border:1px solid rgba(255,211,77,.35);border-radius:999px;
+  padding:4px 14px;text-shadow:0 1px 3px rgba(0,0,0,.8);animation:popupRise 1.45s ease-out both;}
+.popup.small{font-size:14.5px;color:#fff;border-color:rgba(255,255,255,.28);}
+@keyframes popupRise{0%{opacity:0;transform:translateY(6px)}12%{opacity:1;transform:none}
+  78%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}
+#hud-event{position:fixed;top:calc(62px + var(--safe-t));left:calc(10px + var(--safe-l));right:auto;
+  transform:none;z-index:93;max-width:min(320px,42vw);font-size:13px;font-weight:800;line-height:1.3;
+  padding:7px 12px;border-radius:12px;background:rgba(8,12,24,.72);
+  border:1px solid rgba(120,200,240,.5);color:#eaf6ff;text-align:start;pointer-events:none;}
+#hud-event.weather-warning{font-size:13.5px;background:rgba(90,16,24,.78);border-color:rgba(255,120,130,.65);
+  color:#fff;padding:8px 12px;}
+/* sound prompt: bottom-left above the nav, never over the player chip
+   (UI-026); hidden while driving at every size (captions cover it) */
+#sound-prompt{top:auto;bottom:calc(84px + var(--safe-b));left:calc(12px + var(--safe-l));right:auto;
+  transform:none;z-index:65;font-size:13px;padding:8px 14px;max-width:min(340px,60vw);
+  white-space:normal;text-align:start;}
+body.playing #sound-prompt{display:none !important;}
+#sound-captions{bottom:calc(104px + var(--safe-b));font-size:12.5px;padding:5px 12px;
+  background:rgba(8,12,24,.66);max-width:min(440px,64vw);}
+#tutorial{top:calc(148px + var(--safe-t));bottom:auto;max-width:min(520px,80vw);
+  background:rgba(8,12,24,.78);font-size:14px;padding:9px 16px;}
+#weather-tip{top:calc(148px + var(--safe-t));bottom:auto;left:calc(10px + var(--safe-l));right:auto;
+  transform:none;max-width:min(300px,44vw);font-size:12.5px;text-align:start;}
+#sw-update-toast{bottom:calc(84px + var(--safe-b));left:calc(12px + var(--safe-l));right:auto;transform:none;}
+body.playing #sw-update-toast{display:none !important;}
+/* reduce-motion: notifications must stay VISIBLE (UI-016) */
+body.reduce-motion .toast-item,body.reduce-motion .popup{animation:none !important;opacity:1 !important;transform:none !important;}
+body.reduce-motion .hub-tips,body.reduce-motion #loading-tip{animation:none !important;}
+/* ---- objective chip: two lines + progress bar, never 1-line ellipsis
+   (UI-115); weather chip wraps instead of truncating (UI-131) ---- */
+#hud-objective{max-width:min(340px,44vw);white-space:normal;}
+#hud-objective .obj-bar{display:block;}
+#hud-weather{max-width:min(340px,52vw);}
+#hud-weather-name{white-space:normal;overflow:visible;text-overflow:clip;}
+/* HUD label floors (UI-113/114/117/118): units and labels stay readable */
+#hud-speed .val small{font-size:10.5px;}
+.hud-stat-lbl{font-size:10px;}
+#hud-drift,#hud-assist,#hud-lights{font-size:12px;}
+/* duplicate desktop combo/nitro readouts hidden; one of each (UI-124) */
+#hud-combo{display:none !important;}
+/* ---- focus ring visible on gold too (UI-018) ---- */
+:focus-visible{outline:3px solid #35d0ff;outline-offset:2px;box-shadow:0 0 0 5px rgba(0,0,0,.85);}
+/* text-size L: small buttons stay small (UI-013) */
+body.text-l .btn{font-size:19px !important;}
+body.text-l .btn.small{font-size:15.5px !important;}
+body.text-l .chip-btn,body.text-l .tab-btn,body.text-l .hub-nav-btn{font-size:14px !important;}
+body.text-l .set-row label{font-size:17px !important;}
+/* colour-blind: status also carried by shape/text, not hue alone (UI-014) */
+body.cb .quest-card.done,body.cb .ach-row.unlocked{border-inline-start:5px solid #35d0ff;}
+body.cb .quest-card.locked,body.cb .ach-row.locked{border-inline-start:5px dashed #ffb3bc;}
+body.cb #gas{border:3px solid #35d0ff;} body.cb #brake{border:3px dashed #ff8c42;}
+body.cb .cal-day.today{outline:3px solid #fff;outline-offset:1px;}
+/* high contrast reaches inline-coloured rows (UI-015) */
+body.high-contrast .quest-card *,body.high-contrast .ach-row *,body.high-contrast .shop-item *,
+body.high-contrast .mission-row *,body.high-contrast .prof-stats *,body.high-contrast .coll-item *{
+  color:#fff !important;}
+body.high-contrast .toast-item,body.high-contrast .popup,body.high-contrast #hud-event{
+  background:#000 !important;border:2px solid #ffd34d;color:#fff !important;}
+/* ---- scroll cues (RT-008/009, UI-027): stronger fade + a visible
+   "more below" chevron pill added by JS (.scroll-cue) ---- */
+.panel-body.has-scroll,.menu-nav.has-scroll,.g-panel.has-scroll,.hub-scroll.has-scroll,
+#onboard .panel-body.has-scroll{
+  -webkit-mask-image:linear-gradient(180deg,#000 82%,transparent 99%);
+  mask-image:linear-gradient(180deg,#000 82%,transparent 99%);}
+.scroll-cue{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;z-index:30;
+  pointer-events:none;font-size:12px;font-weight:800;letter-spacing:.04em;color:#fff;
+  background:rgba(8,12,24,.82);border:1px solid rgba(255,211,77,.6);border-radius:999px;
+  padding:5px 14px;animation:cueBob 1.6s ease-in-out infinite;}
+@keyframes cueBob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,4px)}}
+body.reduce-motion .scroll-cue{animation:none;}
+#menu .scroll-cue{bottom:calc(72px + var(--safe-b));}
+/* hub calendar: day-7 reward text fits (UI-028) */
+.cal-day small{font-size:10px;line-height:1.15;white-space:normal;text-align:center;}
+.cal-day{min-height:44px;}
+/* hub quest strip: all 3 quests reachable, third never silently cut (UI-041) */
+.hub-quests{flex-wrap:wrap;}
+.hub-quest-card{min-width:min(200px,100%);}
+/* disabled buttons: reason text is rendered by JS; keep them legible (UI-019) */
+.btn:disabled{opacity:.62;}
+.btn .why{display:block;font-size:11.5px;font-weight:700;opacity:.95;margin-top:2px;}
+/* selected state is never colour-only (UI-010) */
+.chip-btn.sel,.tab-btn.active,.seg button.active,.set-tab.active{box-shadow:inset 0 0 0 2px #fff;}
+.map-row.sel,.thumb.sel,.mode-card.sel{outline:2px solid #fff;outline-offset:-2px;}
+/* garage: name + stats always readable, panel never covers them (RT-004) */
+.g-panel .name{overflow-wrap:anywhere;}
+.g-panel .stat-line{white-space:normal;line-height:1.45;}
+/* profile: sections + collapsed level list (UI-092) */
+.prof-section{margin-top:14px;}
+.prof-section > h3{font-size:15px;letter-spacing:.06em;margin:0 0 8px;color:var(--gold-soft,#ffd34d);}
+.prof-levels{display:flex;flex-direction:column;gap:4px;}
+.prof-level-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;
+  padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.05);}
+.prof-level-row.current{outline:2px solid var(--gold,#ffc400);font-weight:800;}
+/* road pass / collection rows wrap instead of clipping */
+.pass-row,.coll-item{overflow-wrap:anywhere;}
+/* ---- Urdu / RTL (UI-158..166) ---- */
+[dir="rtl"] *{letter-spacing:0 !important;text-transform:none !important;}
+[dir="rtl"] body,body[dir="rtl"]{font-family:"Noto Nastaliq Urdu","Noto Naskh Arabic",system-ui,sans-serif;}
+[dir="rtl"] .hub-nav-btn,[dir="rtl"] .btn,[dir="rtl"] .chip-btn,[dir="rtl"] .tab-btn,
+[dir="rtl"] .toast-item,[dir="rtl"] .popup{line-height:1.55;}
+[dir="rtl"] .hub-nav-btn{min-height:56px;}
+[dir="rtl"] .carousel-arrow,[dir="rtl"] .arrow-btn{transform:scaleX(-1);}
+[dir="rtl"] .hub-player-info{text-align:right;align-items:flex-end;}
+[dir="rtl"] #hud-objective,[dir="rtl"] #hud-weather{text-align:right;}
+[dir="rtl"] .set-row label,[dir="rtl"] .quest-card,[dir="rtl"] .mission-row,
+[dir="rtl"] .shop-item,[dir="rtl"] .ach-row{text-align:right;}
+.bidi-num{direction:ltr;unicode-bidi:isolate;display:inline-block;}
+/* ---- phone landscape: strip sits below the top HUD row, road clear ---- */
+@media (max-height:520px) and (orientation:landscape){
+  #ach-toast{top:calc(50px + var(--safe-t));max-width:56vw;}
+  .toast-item{font-size:12.5px;padding:6px 12px;max-width:56vw;}
+  #popup-layer{top:calc(88px + var(--safe-t));max-width:52vw;}
+  .popup{font-size:16px;padding:3px 12px;}
+  .popup.small{font-size:13px;}
+  #hud-event{top:calc(50px + var(--safe-t));max-width:30vw;font-size:12px;}
+  #tutorial{top:calc(124px + var(--safe-t));font-size:13px;max-width:64vw;}
+  #weather-tip{top:calc(124px + var(--safe-t));}
+  #sound-captions{bottom:calc(88px + var(--safe-b));}
+  /* objective: two lines + bar on phone too (UI-115) */
+  #hud-objective{max-width:min(300px,40vw);font-size:11.5px;line-height:1.35;
+    white-space:normal;padding:6px 10px;}
+  #hud-objective br{display:block;}
+  #hud-objective .obj-bar{display:block;height:4px;margin-top:4px;}
+  #hud-weather{max-width:44vw;}
+  #hud-speed .val small{font-size:10px;}
+  .hud-stat-lbl{display:block;font-size:9.5px;}
+  /* garage name/stats visible at 844x390 (RT-004): panel narrower,
+     name block sits above the fold of the panel */
+  .g-panel{width:min(320px,40vw);}
+  .g-panel .name{font-size:21px;}
+  .g-panel .model{display:block;font-size:12px;}
+  /* hub fits better: primary actions reachable, cue shows if not (RT-008) */
+  .hub-scroll{padding-bottom:26px;}
+  #menu .scroll-cue{bottom:calc(60px + var(--safe-b));}
+}
+/* portrait phones: hub/onboard scroll cue + no clipped nav (RT-009) */
+@media (orientation:portrait){
+  #ach-toast{top:calc(58px + var(--safe-t));max-width:88vw;}
+  .toast-item{max-width:88vw;}
+  #popup-layer{top:calc(100px + var(--safe-t));max-width:86vw;}
+  .hub-scroll{padding-bottom:30px;}
+  .g-panel .name{font-size:22px;}
+}
+
+#garage .scroll-cue{bottom:calc(122px + var(--safe-b));}
+
+.panel .scroll-cue{bottom:76px;}
+
+/* hudBannerIn ends at translateX(-50%) — must not fight the top-left strip */
+#hud-event{animation:none;white-space:normal;}
+@media (max-height:520px) and (orientation:landscape){
+  #tutorial,#weather-tip{bottom:auto;}
+}
+
+/* ================= v1.12 Phase 5 polish sweep ================= */
+/* UI-022/054/055 mode selected ring + picker hint */
+.mode-card.mode-selected{outline:3px solid var(--gold,#f5b921);outline-offset:-3px;}
+.mode-pick-hint{display:block;margin-top:4px;font-size:11.5px;font-weight:800;color:var(--cyan,#38b6e3);}
+/* UI-030 carousel arrows read as buttons */
+.carousel-arrow{font-size:34px;font-weight:900;min-width:48px;}
+/* UI-036/035 hub thumbs full-bleed cover, less void */
+.hub-card img{object-fit:cover;width:100%;}
+#hub-car-img,#hub-map-img{object-fit:cover;}
+/* UI-039 credits wrap instead of ellipsis */
+.credits{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;}
+/* UI-043/176 nav + small-text floor */
+.hub-nav-btn{font-size:11.5px;}
+.hud-stat-lbl,.cal-day,.chip-btn{font-size:max(11px,1em);}
+/* UI-044 install button reserved space (no layout jump) */
+#btn-install-hub{min-height:40px;}
+/* UI-067 garage thumbs keep image on short landscape */
+@media (max-height:520px) and (orientation:landscape){
+  .thumb img{display:block;height:34px;object-fit:cover;}
+  /* UI-134 FPS counter never overlaps phone HUD info */
+  #fps-counter{display:none !important;}
+  /* RT-031 steer wheel fully on screen */
+  #wheel{bottom:calc(6px + var(--safe-b));}
+  /* UI-123 steer label visible */
+  #wheel .lbl{display:block;font-size:10.5px;}
+}
+/* UI-091 leaderboard filter chips scroll in one row */
+#lb-filters,#leaderboard .lb-filters{display:flex;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;padding-bottom:4px;}
+/* UI-111/179 panels + hub use desktop width sensibly */
+@media (min-width:1100px){.panel{max-width:980px;margin-inline:auto;}}
+/* UI-121 nitro pedal ready/cooling states */
+#btn-nitro.ready{box-shadow:0 0 18px rgba(56,182,227,.85);border-color:#38b6e3;}
+#btn-nitro.cooling{opacity:.55;filter:grayscale(.6);}
+#btn-nitro.active{box-shadow:0 0 24px rgba(245,185,33,.95);}
+/* UI-125 cockpit: touch wheel rim fades (3D wheel is the wheel) */
+body.cockpit-cam #wheel{opacity:.28;}
+body.cockpit-cam #wheel:active{opacity:.7;}
+/* UI-171 backdrop blur: Medium keeps it only on the top panel */
+body:not(.gfx-low) .hub-card,body:not(.gfx-low) .quest-card{backdrop-filter:none;-webkit-backdrop-filter:none;}
+/* UI-172 single entrance animation (panel only) */
+.overlay .panel{animation:panelIn .28s ease-out both;}
+.overlay{animation:none;}
+/* UI-177 safe-area insets for garage/notif/sound/update */
+#garage-thumbs{padding-inline:max(10px,var(--safe-l)) max(10px,var(--safe-r));}
+#notif-panel{right:max(10px,var(--safe-r));}
+#sound-prompt{left:max(10px,var(--safe-l));}
+#update-toast{left:max(10px,var(--safe-l));}
+/* UI-178 phone-landscape HUD rules also for fine-pointer landscape phones */
+@media (orientation:landscape) and (max-height:520px) and (max-width:1100px){
+  #hud-speed .val small{font-size:10.5px;}
+  .hud-stat-lbl{display:block;}
+}
+/* RT-027 notification badge inside its button */
+#btn-notif{position:relative;overflow:visible;}
+#btn-notif .badge{position:absolute;top:-4px;inset-inline-end:-4px;min-width:18px;height:18px;
+  padding:0 4px;border-radius:999px;font-size:11px;line-height:18px;text-align:center;}
+/* RT-030 results/game-over panels use the space */
+@media (max-height:520px){#result .panel,#gameover .panel{max-height:96vh;overflow-y:auto;}}
+/* UI-014/015 colour-blind + high-contrast status cues (shape + text, not hue alone) */
+body.colorblind .m-status,body.colorblind .quest-card.done{font-weight:900;text-decoration:underline;}
+body.high-contrast .m-status,body.high-contrast .sub,body.high-contrast .credits{color:#fff !important;}
+body.high-contrast .btn.ghost{border-color:#fff;}
+/* SY-089 Low: no backdrop blur anywhere */
+body.gfx-low *{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}
+
+/* v1.12 Phase 5b polish */
+/* UI-101 tab label is the heading; do not repeat it */
+.set-tabpage .dup-heading{display:none;}
+/* UI-109 gentler scroll fade so the last line stays readable */
+.panel-body.has-scroll,.menu-nav.has-scroll,.g-panel.has-scroll,.hub-scroll.has-scroll,#onboard .panel-body.has-scroll{
+  -webkit-mask-image:linear-gradient(180deg,#000 92%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 92%,transparent 100%);}
+/* UI-118 camera mode word on phone (chip under the icon, top edge only) */
+@media (max-height:520px) and (orientation:landscape){
+  #btn-camera{overflow:visible;}
+  #btn-camera::after{content:attr(data-cam-label);position:absolute;top:calc(100% + 2px);left:50%;
+    transform:translateX(-50%);font-size:8.5px;font-weight:800;letter-spacing:.04em;line-height:1;
+    padding:2px 5px;border-radius:999px;background:rgba(8,12,24,.72);color:#fff;white-space:nowrap;}
+  /* UI-122 HOLD DRIFT wraps inside its disc */
+  #hud-btns #btn-drift{line-height:1.05;padding:2px 4px;text-align:center;}
+}
+/* UI-144 unlock car choice + hint */
+.unlock-car{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;padding:2px;border-radius:16px;}
+.unlock-car[aria-pressed="true"]{outline:3px solid var(--gold,#f5b921);outline-offset:2px;}
+.unlock-hint{margin-top:6px;font-size:12.5px;font-weight:700;opacity:.9;}
