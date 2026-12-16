@@ -1,7 +1,5 @@
-// Apex Cockpit — quest data (Phase 3 scaffolding for Phase 5).
-// Daily quest pool + weekly challenge pool (R-23). NOT WIRED UP YET: no
-// game code reads this file in Phase 3 — it only defines the pools Phase 5
-// will draw from (save.quests already exists in the v3 schema).
+// Apex Cockpit — quest data.
+// Daily quest pool + weekly challenge pool (R-23), read by js/kids.js.
 // Every quest is achievable in a short session (1-3 min runs): targets are
 // small, metrics are things a run already produces (coins, near-misses,
 // distance, map driven). Rewards are coins + a little XP.
@@ -10,8 +8,8 @@
 // 'topSpeedKmh' (reach a speed), 'missions' (missions completed).
 
 export const DAILY_QUESTS = [
-  { id: 'dq-coins-15', name: 'Coin Collector', desc: 'Collect 15 coins', metric: 'coins', target: 15, rewardCoins: 50, rewardXp: 20 },
-  { id: 'dq-coins-30', name: 'Coin Rush', desc: 'Collect 30 coins', metric: 'coins', target: 30, rewardCoins: 100, rewardXp: 30 },
+  { id: 'dq-coins-15', name: 'Coin Collector', desc: 'Collect 15 coin pickups', metric: 'coins', target: 15, rewardCoins: 50, rewardXp: 20 },
+  { id: 'dq-coins-30', name: 'Coin Rush', desc: 'Collect 30 coin pickups', metric: 'coins', target: 30, rewardCoins: 100, rewardXp: 30 },
   { id: 'dq-nearmiss-3', name: 'Close Call', desc: 'Do 3 near-misses', metric: 'nearMiss', target: 3, rewardCoins: 75, rewardXp: 30 },
   { id: 'dq-nearmiss-5', name: 'Near-Miss Ninja', desc: 'Do 5 near-misses', metric: 'nearMiss', target: 5, rewardCoins: 120, rewardXp: 40 },
   { id: 'dq-dist-2km', name: 'Sunday Driver', desc: 'Drive 2 km in total', metric: 'distanceM', target: 2000, rewardCoins: 60, rewardXp: 25 },
@@ -27,7 +25,7 @@ export const DAILY_QUESTS = [
 export const DAILY_QUEST_COUNT = 3; // 3 fresh quests per day (R-23)
 
 export const WEEKLY_CHALLENGES = [
-  { id: 'wq-coins-150', name: 'Treasure Hunter', desc: 'Collect 150 coins this week', metric: 'coins', target: 150, rewardCoins: 300, rewardXp: 100 },
+  { id: 'wq-coins-150', name: 'Treasure Hunter', desc: 'Collect 150 coin pickups this week', metric: 'coins', target: 150, rewardCoins: 300, rewardXp: 100 },
   { id: 'wq-nearmiss-25', name: 'Daredevil Week', desc: 'Do 25 near-misses this week', metric: 'nearMiss', target: 25, rewardCoins: 300, rewardXp: 100 },
   { id: 'wq-dist-25km', name: 'Marathon Driver', desc: 'Drive 25 km this week', metric: 'distanceM', target: 25000, rewardCoins: 400, rewardXp: 120 },
   { id: 'wq-maps-5', name: 'World Tour', desc: 'Drive on all 5 maps this week', metric: 'mapsDriven', target: 5, rewardCoins: 350, rewardXp: 120 },

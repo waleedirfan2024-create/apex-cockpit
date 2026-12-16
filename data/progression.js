@@ -1,8 +1,6 @@
-// Apex Cockpit — progression data (Phase 3 scaffolding for Phase 5).
-// XP curve + per-level rewards for levels 1-50 (R-22, R-24). NOT WIRED UP
-// YET: no game code reads this file in Phase 3 — it only defines the
-// tables Phase 5 will use (save.xp / save.level already exist in the v3
-// schema). Road Pass XP source: same XP as levels (OD-05 default).
+// Apex Cockpit — progression data.
+// XP curve + per-level rewards for levels 1-50 (R-22, R-24), read by
+// js/kids.js and main.js. Road Pass XP source: same XP as levels (OD-05).
 // Curve: XP to go from level L to L+1 is 100 + (L-1) * 50, so level 1->2
 // costs 100 XP and level 49->50 costs 2,500 XP; total XP to reach level 50
 // is 63,700. Rewards cycle coins -> paint -> sticker -> wheel -> title,
@@ -77,13 +75,15 @@ for (let l = 2; l <= 50; l++) LEVEL_REWARDS.push(levelReward(l));
 // below are unchanged — the season is a theme, never new rewards.
 export const SEASON = { number: 1, name: 'Neon Nights', tagline: 'Sunset streets, neon signs and night drives — earn the whole track before the season turns.', accent: '#ff5da2' };
 
-// Road Pass: 30 free tiers (R-24). Tier T unlocks at the XP of level
-// (T mapped across levels 1-50: tier thresholds spread evenly over the
-// same XP curve, so pass progress and level progress stay in step).
+// Road Pass: 30 free tiers (R-24), a lifetime track on the same XP as
+// levels. SY-034: thresholds are front-loaded geometric (tier 1 at 150 XP,
+// tier 30 at ~18,500 XP) — the old even spread put tier 1 at 2,123 XP
+// (~40 runs) and tier 30 at the full 63,700 XP level cap, so the pass was
+// unreachable early and dead late. Claimed tiers are kept as-is.
 export const ROAD_PASS_TIERS = 30;
 export function roadPassXpForTier(tier) {
   const T = Math.max(1, Math.min(ROAD_PASS_TIERS, Math.floor(tier) || 1));
-  return Math.round((xpForLevel(50) * T) / ROAD_PASS_TIERS);
+  return Math.round(150 * Math.pow(1.18, T - 1));
 }
 export function roadPassReward(tier) {
   // Tiers alternate coins and a cosmetic; every 5th tier is a bigger prize.

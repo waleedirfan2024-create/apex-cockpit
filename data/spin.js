@@ -1,7 +1,5 @@
-// Apex Cockpit — mystery-crate / daily-spin odds (Phase 3 scaffolding for Phase 5).
-// NOT WIRED UP YET: no game code reads this file in Phase 3 — it only
-// defines the odds table Phase 5 will use (save.spin already exists in the
-// v3 schema). Odds are SHOWN to the player before spinning (R-26) — no
+// Apex Cockpit — mystery-crate spin odds, read by js/kids.js.
+// Odds are SHOWN to the player before spinning (R-26) — no
 // hidden odds, even for free items. Weights sum to 100, so weight = %.
 // Prizes are coins or cosmetics the collection screen can show; nothing
 // here costs real money and nothing is ever sold.

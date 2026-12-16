@@ -4,7 +4,8 @@
 // topKmh caps speed, accel sets 0-100, handling scales steering response,
 // braking sets deceleration, grip scales surface traction, offroad is the
 // grip multiplier on loose surfaces (dirt/sand/snow maps, Phase 2+).
-// weight is shown in the garage and slightly damps acceleration.
+// weightKg is a garage display stat only (GP-017) — base accel/braking
+// already bake each car's mass in; it is not read by the physics.
 //
 // v1.7.0 Task D: cars unlock by EARNING coins. `unlockAtCoins` is the
 // lifetime-coins-earned milestone (save.stats.totalCoinsEarned) that
@@ -63,7 +64,7 @@ export const CARS = [
     topKmh: 195, zeroTo100: 5.9, accel: 6.3, handling: 1.10, braking: 19,
     grip: 1.05, offroad: 0.50, weightKg: 1380,
     length: 4.81, width: 2.10, height: 1.45,
-    paint: 0x7f9fc0, paintName: 'Silver Blue',
+    paint: 0x5f83ad, paintName: 'Silver Blue',
     // Phase F: mirror centre (0, 1.25, -0.09), cluster (-0.18, 0.95, -0.43).
     cockpitEye: { x: -0.36, y: 1.09, z: 0.52 },
     // v1.7.0 Task B: cluster quad x -0.495..-0.225, y 0.897..0.991,
@@ -141,7 +142,7 @@ export const CARS = [
     topKmh: 245, zeroTo100: 3.1, accel: 10.7, handling: 1.20, braking: 21,
     grip: 1.08, offroad: 0.40, weightKg: 1750,
     length: 4.78, width: 2.08, height: 1.33,
-    paint: 0x520a0e, paintName: 'Dark Red',
+    paint: 0x7a1420, paintName: 'Dark Red',
     // Phase F: mirror centre (0, 1.19, -0.02), cluster (-0.18, 0.90, -0.35).
     // 2nd pass: y 1.09 / z 0.55 put the eye under the cream headliner, so
     // it filled the top third of the frame — eye forward and down
@@ -188,15 +189,17 @@ export const CAR_CLASSES = ['Starter', 'Rare', 'Epic', 'Legendary'];
 export function carClass(car) { return (car && car.class) || 'Starter'; }
 
 // Upgrades: 6 tracks, 5 levels each. Costs are per level (level index + 1).
+// SY-036: base costs halved in v1.12 (maxing one car = 24,000 coins, was
+// 48,000 — twice the lifetime coins that unlock every car).
 // Effects are multiplicative and applied in carStats() — the physics in
 // main.js reads the effective stats, never the base table directly.
 export const UPGRADES = [
-  { id: 'engine', name: 'Engine', desc: '+4% acceleration, +2.5% top speed per level', baseCost: 800 },
-  { id: 'tires', name: 'Tires', desc: '+4% grip per level', baseCost: 400 },
-  { id: 'brakes', name: 'Brakes', desc: '+6% braking per level', baseCost: 400 },
-  { id: 'suspension', name: 'Suspension', desc: '+2% handling, +2% grip per level', baseCost: 500 },
-  { id: 'handling', name: 'Handling', desc: '+4% steering response per level', baseCost: 500 },
-  { id: 'transmission', name: 'Transmission', desc: '+3% acceleration, +1% top speed per level', baseCost: 600 },
+  { id: 'engine', name: 'Engine', desc: '+4% acceleration, +2.5% top speed per level', baseCost: 400 },
+  { id: 'tires', name: 'Tires', desc: '+4% grip, +off-road grip per level', baseCost: 200 },
+  { id: 'brakes', name: 'Brakes', desc: '+6% braking per level', baseCost: 200 },
+  { id: 'suspension', name: 'Suspension', desc: '+2% handling, +2% grip per level', baseCost: 250 },
+  { id: 'handling', name: 'Handling', desc: '+4% steering response per level', baseCost: 250 },
+  { id: 'transmission', name: 'Transmission', desc: '+3% acceleration, +1% top speed per level', baseCost: 300 },
 ];
 export const MAX_UPGRADE_LEVEL = 5;
 export function upgradeCost(track, level) { return track.baseCost * (level + 1); }
@@ -213,7 +216,7 @@ export function carStats(car, levels = {}) {
     braking: car.braking * (1 + 0.06 * lv('brakes')),
     handling: car.handling * (1 + 0.04 * lv('handling') + 0.02 * lv('suspension')),
     grip: car.grip * (1 + 0.04 * lv('tires') + 0.02 * lv('suspension')),
-    offroad: car.offroad,
-    zeroTo100: car.zeroTo100 / accMul,
+    offroad: Math.min(1, car.offroad + 0.03 * lv('tires')), // GP-018 tires are the off-road upgrade path
+    zeroTo100: car.zeroTo100 / (accMul * accMul), // GP-016 sim-matched (accel taper compounds)
   };
 }
