@@ -1,10 +1,10 @@
 // Apex Cockpit — service worker (R-45: PWA, installable + offline).
 // Versioned cache: bump APP_VERSION on every release so a new version
 // replaces the old cache instead of sticking. Old caches are deleted on
-// activate. Navigation requests are network-first (fresh HTML when online,
-// cached shell when offline); same-origin static assets are cache-first
-// with a network refresh in the background.
-const APP_VERSION = '1.11.0'; // v1.11.0: AAA-graphics overhaul (lighting/Low floor/environments/vehicles/UI/effects)
+// activate. Navigation is cache-first from the versioned cache (SY-056:
+// network-first HTML + cache-first JS could pair a new shell with old
+// scripts); updates arrive via the update toast / next launch.
+const APP_VERSION = '1.12.0'; // v1.12.0: 500-problem audit fixes + living-world features + headache/lag/notification fixes
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.
@@ -63,11 +63,10 @@ const PRECACHE = [
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
   './assets/icons/apple-touch-icon.png',
+  // SY-054: only the starter car is precached (~7.8 MB saved on install);
+  // other cars runtime-cache on first garage view (fetch handler below),
+  // so they are offline after being seen once online.
   './assets/cars/hot-hatchback.glb',
-  './assets/cars/sport-sedan.glb',
-  './assets/cars/luxury-suv.glb',
-  './assets/cars/mid-engine-supercar.glb',
-  './assets/cars/grand-tourer.glb',
   './assets/cars/thumbs/pocket_rocket.webp',
   './assets/cars/thumbs/metro_cruiser.webp',
   './assets/cars/thumbs/trail_titan.webp',
@@ -94,9 +93,17 @@ self.addEventListener('install', (event) => {
   // only the player's tap posts SKIP_WAITING (handler below), so a
   // drive is never interrupted by a surprise reload. If the player
   // taps LATER, the update simply applies on the next launch.
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
-  );
+  // SY-055: per-file adds — one 404 must not fail the whole install.
+  // The core shell (index + main) is required; optional assets that fail
+  // are logged and runtime-cached later instead.
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const results = await Promise.allSettled(PRECACHE.map((u) => cache.add(u)));
+    const failed = PRECACHE.filter((u, i) => results[i].status === 'rejected');
+    if (failed.length) console.warn('Apex SW: optional precache misses:', failed);
+    const core = ['./index.html', './main.js'];
+    if (core.some((u) => failed.includes(u))) throw new Error('core shell failed to cache');
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -119,19 +126,22 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // game is offline-first; never cache third parties
 
   if (req.mode === 'navigate') {
-    // Network-first for pages: a new release loads when back online;
-    // the cached shell is the offline fallback.
+    // SY-056: cache-first navigation from the versioned cache, so HTML
+    // and JS always come from the same release. A waiting update is
+    // offered via the update toast and applies on reload/next launch.
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./index.html', { ignoreSearch: true })
-          .then((cached) => cached || new Response('Apex Cockpit is offline and not cached yet — connect once to install it.', { status: 504, headers: { 'Content-Type': 'text/plain' } })))
+      caches.match('./index.html', { ignoreSearch: true }).then((cached) => {
+        if (cached) return cached;
+        return fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            }
+            return res;
+          })
+          .catch(() => new Response('Apex Cockpit is offline and not cached yet — connect once to install it.', { status: 504, headers: { 'Content-Type': 'text/plain' } }));
+      })
     );
     return;
   }

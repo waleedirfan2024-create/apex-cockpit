@@ -1,4 +1,4 @@
-# Apex Cockpit — v1.11.0 (Web / Three.js)
+# Apex Cockpit — v1.12.0 (Web / Three.js)
 
 A 3D endless-driving game for kids aged ~8–14: race, collect coins,
 dodge traffic, use nitro and power-ups, unlock cars and maps, and keep
@@ -6,7 +6,22 @@ coming back for daily quests. **Offline-first, zero ads, zero in-app
 purchases, zero accounts, zero tracking.** Built with Three.js 0.160.0
 (WebGL2), plain JavaScript, no build step.
 
-**v1.11.0 (2026-12-16) is the AAA-graphics overhaul** (six phases:
+**v1.12.0 (2026-12-16) is the 500-problem audit release:** six parallel
+audits found 749 problems (15 critical / 216 major / 469 minor / 49
+polish) plus 6 user-reported phone issues; 517 fixed, 151 partial and
+81 unfixed with reasons in `docs/TEST_REPORT_v1.12.0.md` and
+`docs/PROBLEM_REGISTER_v1.12.0.md`. Interactive living-world features
+landed on every map (falling trees + deer crossings in Forest, goats +
+snow/fog in Snow, camels + dust devils in Desert, crosswalk family in
+City, sheep + shepherd on Highway; smooth hilly roads, Wild weather
+mode), notifications moved to a small top-edge strip that never covers
+the road, and the headache/lag stack was fixed (sharper 85% Low
+resolution with real MSAA, direct Low rendering, Comfort Camera +
+Brightness settings, calmer DRS/adaptive). Menus/icons not redesigned;
+desert sandstorm byte-identical. Installable Android/Windows/Linux
+apps rebuilt from this same build. Real-phone FPS/heat/comfort remain
+UNVERIFIED until Waleed retests on his itel A60s.
+**v1.11.0 (2026-12-16) was the AAA-graphics overhaul** (six phases:
 audit, core rendering/lighting + Low realism floor, realistic
 environments, vehicles + garage, UI/menus + road interaction,
 performance/previews/packaging): instanced contact shadows and a
@@ -256,8 +271,8 @@ drive starts automatically when you rotate.
   the completion reward again — the reward is a first-time bonus only.
 - **PWA:** `manifest.webmanifest` (standalone, maskable icon,
   wide+narrow screenshots, Play/Garage shortcuts) + versioned service
-  worker (`sw.js`, cache `apex-cockpit-v1.11.0`, 68 precache entries,
-  ~14.1 MiB) caching the whole game, so it installs (Android/desktop
+  worker (`sw.js`, cache `apex-cockpit-v1.12.0`, 64 precache entries,
+  ~5.9 MiB; non-starter car models runtime-cache on first garage view), so it installs (Android/desktop
   prompt, iOS Add-to-Home-Screen steps) and plays fully offline;
   updates show an "Update ready — RELOAD" toast instead of forcing a
   mid-game reload. Packaging/wrapping: `docs/PACKAGING.md`.
@@ -436,10 +451,10 @@ setTutorialDone.
 - `index.html` — page, menu/garage/upgrades/HUD/touch UI, import map,
   PWA manifest links + service-worker registration
 - `main.js` — the game (world, cars, garage, traffic, coins, UI, audio;
-  ~14,177 lines — the render/gameplay/audio split is a documented
+  ~19,074 lines — the render/gameplay/audio split is a documented
   follow-on, see `docs/architecture.md`)
 - `manifest.webmanifest` + `sw.js` — PWA manifest + versioned service
-  worker (cache `apex-cockpit-v1.11.0`)
+  worker (cache `apex-cockpit-v1.12.0`)
 - `css/tokens.css` + `css/main.css` — design tokens + stylesheet
 - `js/weather.js` — Weather Director (per-map whitelist, distance
   schedule, warning/ramp phases) · `js/hills.js` — seeded hill fields
@@ -461,17 +476,16 @@ setTutorialDone.
 - `assets/cars/` — five Vinish GLBs + thumbnails ·
   `assets/traffic/` — Kenney GLB cars + colour map ·
   `assets/previews/` — five rendered map previews (re-rendered for
-  v1.11.0; also the manifest wide screenshots) ·
-  `assets/screenshots/hub-narrow.webp` (re-rendered v1.11.0) — manifest narrow screenshot
+  v1.12.0; also the manifest wide screenshots) ·
+  `assets/screenshots/hub-narrow.webp` (re-rendered v1.12.0) — manifest narrow screenshot
   (install-dialog art only, deliberately not precached)
-- `scripts/build-release-v2.sh` — builds the clean v1.11.0 release ZIP
-  (`~/workspace/apex-cockpit-v2.zip`), excluding planning docs, tests
-  and audit screenshots; `scripts/build-release.sh` is the older
-  kids-build script (produces `~/workspace/apex-cockpit-kids.zip` —
-  do not overwrite it)
+- `scripts/build-release-v2.sh` — builds the clean v1.12.0 release ZIP,
+  excluding planning docs, tests and audit screenshots;
+  `scripts/check-versions.mjs` guards version parity in `npm test`
 - `tests/` — browser regression harness (see Tests above)
-- `docs/` — `CHANGELOG.md` (v1.11.0 entry at top), `KNOWN_ISSUES.md`,
+- `docs/` — `CHANGELOG.md` (v1.12.0 entry at top), `KNOWN_ISSUES.md`,
   `PACKAGING.md` (install/offline/wrapping),
-  `TEST_REPORT_v1.11.0.md`, `GRAPHICS_*_v1.11.0.md` phase docs (and the historical v1.10.0/v1.9.2/v1.9.1/v1.9.0/v1.8.0/v1.7.0 reports)
+  `PROBLEM_REGISTER_v1.12.0.md`, `TEST_REPORT_v1.12.0.md` (and the
+  historical v1.11.0/v1.10.0/v1.9.x/v1.8.0/v1.7.0 reports)
   (acceptance checklist + evidence), final verification report
 - `vendor/` — Three.js 0.160.0 + the addons above

@@ -1,16 +1,20 @@
 {
   "name": "apex-cockpit",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
-  "description": "Apex Cockpit v1.11.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
+  "description": "Apex Cockpit v1.12.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
   "scripts": {
-    "lint": "eslint -c .eslintrc.json main.js js/*.js data/*.js",
-    "syntax": "node --check main.js && node --check js/save.js && node --check js/ui.js && node --check js/utils.js && node --check js/weather.js && node --check js/hills.js && node --check js/world-events.js && node --check js/i18n.js && node --check js/icons.js && node --check js/effects.js && node --check js/kids.js && node --check js/music.js && node --check data/maps.js && node --check data/cars.js && node --check data/missions.js && node --check data/achievements.js && node --check data/progression.js && node --check data/quests.js && node --check data/spin.js",
-    "test": "npm run syntax && npm run test:world && npm run lint",
+    "lint": "eslint -c .eslintrc.json --max-warnings 0 main.js sw.js js/*.js data/*.js",
+    "syntax": "for f in main.js sw.js js/*.js data/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "npm run syntax && npm run check:versions && npm run test:world && npm run test:weather && npm run test:unit && npm run lint",
     "serve": "python3 -m http.server 8000",
-    "test:world": "node --test tests/world-events.test.mjs"
+    "test:world": "node --test tests/world-events.test.mjs",
+    "test:weather": "node --test tests/weather-hills.test.mjs",
+    "test:unit": "node --test tests/save-economy.test.mjs",
+    "check:versions": "node scripts/check-versions.mjs"
   },
   "devDependencies": {
     "eslint": "^8.57.0"
-  }
+  },
+  "type": "module"
 }

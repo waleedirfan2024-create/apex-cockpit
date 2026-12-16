@@ -54,18 +54,18 @@
   <div id="hud-nitro"><button id="btn-nitro" aria-label="Nitro boost" data-i18n-aria="aria.nitro" data-i18n="hud.nitro">NITRO</button><div class="nitro-bar"><i id="nitro-fill"></i></div><div class="nitro-cd hidden" id="nitro-cd" data-i18n="hud.cooldown">COOLDOWN</div></div>
   <div id="hud-btns">
     <button class="icon-btn" id="btn-camera" title="Camera: Chase (C)" aria-label="Switch camera" data-i18n-aria="aria.camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> Chase</button>
-    <button class="icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn" data-i18n-aria="aria.horn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l7 5V5l-7 5H4z" fill="currentColor" stroke="none"/><path d="M17 9a4.2 4.2 0 0 1 0 6"/><path d="M19.5 6.5a8 8 0 0 1 0 11"/></svg><span data-i18n="hud.horn">HORN</span></button>
+    <button class="icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn" data-i18n-aria="aria.horn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2h3l9 5V6l-9 5H3z" fill="currentColor" stroke="none"/><path d="M18.5 8.5a5 5 0 0 1 0 7"/><path d="M6 13v5a2 2 0 0 0 4 0v-3"/></svg><span data-i18n="hud.horn">HORN</span></button>
     <button class="icon-btn" id="btn-lights" title="Headlights (L)" aria-label="Toggle headlights" data-i18n-aria="aria.lights" data-i18n="hud.lights">LIGHTS</button>
     <button class="icon-btn" id="btn-drift" title="Hold to drift (Shift)" aria-label="Hold to drift" data-i18n-aria="aria.drift" data-i18n="hud.drift">DRIFT</button>
     <button class="icon-btn" id="btn-mute" title="Sound" aria-label="Mute or unmute sound" data-i18n-aria="aria.mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
   </div>
-  <div id="popup-layer"></div>
+  <div id="popup-layer" aria-hidden="true"></div>
   <!-- Phase D: subtitles for sound cues (Settings > Accessibility) — a
        short caption for near-misses, power-ups, nitro and crashes. -->
   <div id="sound-captions" class="hidden" role="status" aria-live="polite"></div>
   <!-- Phase D: FPS counter (Settings > Graphics) — a small live readout. -->
   <div id="fps-counter" class="hidden"><span id="fps-val">60</span> FPS</div>
-  <div id="tutorial" class="hidden"><div class="pip-bubble"><span class="pip-face" aria-hidden="true"><svg viewBox="0 0 64 64" width="44" height="44"><circle cx="32" cy="34" r="22" fill="#35d0ff"/><circle cx="32" cy="34" r="22" fill="none" stroke="#0b1020" stroke-width="3"/><circle cx="24" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><circle cx="40" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><path d="M24 42 Q32 48 40 42" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M14 18 L20 28 L10 26 Z" fill="#35d0ff"/><path d="M50 18 L44 28 L54 26 Z" fill="#35d0ff"/><path class="pip-arm" d="M52 40 Q60 34 58 24" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/></svg></span><span id="tutorial-text">Steer with A / D — give it a try!</span></div><div class="tut-progress" id="tutorial-progress">Step 1 of 6</div><button class="btn ghost small" id="btn-tutorial-skip">SKIP TUTORIAL</button></div>
+  <div id="tutorial" class="hidden"><div class="pip-bubble"><span class="pip-face" aria-hidden="true"><svg viewBox="0 0 64 64" width="44" height="44"><circle cx="32" cy="34" r="22" fill="#35d0ff"/><circle cx="32" cy="34" r="22" fill="none" stroke="#0b1020" stroke-width="3"/><circle cx="24" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><circle cx="40" cy="30" r="3.5" fill="#0b1020" class="pip-eye"/><path d="M24 42 Q32 48 40 42" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M14 18 L20 28 L10 26 Z" fill="#35d0ff"/><path d="M50 18 L44 28 L54 26 Z" fill="#35d0ff"/><path class="pip-arm" d="M52 40 Q60 34 58 24" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/></svg></span><span id="tutorial-text">Steer with A / D — give it a try!</span></div><div class="tut-progress" id="tutorial-progress">Step 1 of 6</div><button class="btn ghost small" id="btn-tutorial-skip" data-i18n="tut.skip">SKIP TUTORIAL</button></div>
   <!-- v1.7.0 Task G: first-time weather tip — small non-blocking card,
        auto-dismisses, close button is the only pointer target. -->
   <div id="weather-tip" class="hidden" role="status" aria-live="polite">
@@ -79,7 +79,7 @@
 <!-- Touch controls -->
 <div id="touch" class="hidden">
   <div id="steer-btns" class="hidden"><button id="steer-left" title="Steer left" aria-label="Steer left" data-i18n-aria="aria.steerLeft"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5L7.5 12 15 19.5"/></svg></button><button id="steer-right" title="Steer right" aria-label="Steer right" data-i18n-aria="aria.steerRight"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5L16.5 12 9 19.5"/></svg></button></div>
-  <div id="wheel" role="slider" aria-label="Steering wheel" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+  <div id="wheel" role="slider" tabindex="0" aria-label="Steering wheel" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
     <div class="wheel-column" aria-hidden="true"></div>
     <svg class="wheel-rotor" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
       <defs>
@@ -125,7 +125,8 @@
   </div>
 </div>
 
-<div id="ach-toast"></div>
+<div id="ach-toast" aria-hidden="true"></div>
+<div id="toast-live" class="sr-only" role="status" aria-live="polite"></div>
 
 <!-- R-41: muted-safe sound-on prompt — browsers need a gesture before any
      audio plays. Shown at boot until the first tap/key; pointer-events none
@@ -151,12 +152,12 @@
      EVENTS, MISSIONS, SHOP, PROFILE, SETTINGS. Every button does something
      real; the old left-nav IDs are kept (btn-play, btn-modes, btn-maps,
      btn-menu-*, btn-daily) so keyboard/a11y walks still reach every screen. -->
-<div id="menu" class="overlay hidden" role="dialog" aria-label="Main menu" data-i18n-aria="aria.mainMenu">
+<div id="menu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Main menu" data-i18n-aria="aria.mainMenu">
   <div class="hub-topbar">
-    <div class="brand"><h1>APEX<br><em>COCKPIT</em></h1><div class="tag">SUNSET CITY &middot; ENDLESS DRIVE</div></div>
+    <div class="brand"><h1>APEX<br><em>COCKPIT</em></h1><div class="tag" data-i18n="hub.tagline">SUNSET CITY &middot; ENDLESS DRIVE</div></div>
     <button class="hub-player" id="btn-player-chip" aria-label="Open profile" data-i18n-aria="aria.profile">
       <span class="hub-avatar" id="hub-avatar" aria-hidden="true"></span>
-      <span class="hub-player-info"><b id="hub-player-name">Ace</b><span id="hub-player-level">Level 1</span><span class="hub-xp"><i id="hub-xp-fill"></i></span></span>
+      <span class="hub-player-info"><b id="hub-player-name">Ace</b><span id="hub-player-level">Level 1</span><span class="hub-xp"><i id="hub-xp-fill"></i></span><span id="hub-xp-nums" class="hub-xp-nums"></span></span>
     </button>
     <div class="hub-wallets">
       <div class="balance"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <span id="menu-coins">0</span></div>
@@ -171,7 +172,7 @@
   </div>
   <div class="hub-scroll" id="hub-scroll">
     <section class="hub-hero">
-      <button class="btn menu-play" id="btn-play">&#9654; <span data-i18n="hub.play">PLAY</span> <span id="hub-play-mode">ENDLESS DRIVE</span></button>
+      <button class="btn menu-play" id="btn-play">&#9654; <span data-i18n="hub.play">PLAY</span> <span id="hub-play-mode" data-i18n="mode.endless.name">ENDLESS DRIVE</span></button>
       <div class="mode-carousel" role="group" aria-label="Choose a game mode">
         <button class="carousel-arrow" id="hub-mode-prev" aria-label="Previous mode" data-i18n-aria="aria.prevMode">&#8249;</button>
         <button class="mode-card-hub" id="hub-mode-card" aria-label="Selected mode — open all modes" data-i18n-aria="aria.selectedMode">
@@ -242,7 +243,7 @@
 </div>
 
 <!-- Garage -->
-<div id="garage" class="overlay hidden" role="dialog" aria-label="Garage">
+<div id="garage" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Garage">
   <div class="topbar">
     <div class="brand"><h1 style="font-size:34px;" data-i18n="garage.title">GARAGE</h1><div class="tag" data-i18n="garage.tag">3D SHOWROOM · DRAG TO ROTATE</div></div>
     <div style="display:flex;gap:10px;align-items:flex-start;">
@@ -291,7 +292,7 @@
 <!-- Map select — Redesign Phase C: large hero preview of the selected
      environment + a compact map list. Picking a row changes the hero;
      DRIVE THIS MAP loads it. Previews are real rendered frames. -->
-<div id="mapselect" class="overlay dim hidden" role="dialog" aria-label="Choose a map" data-i18n-aria="aria.chooseMap">
+<div id="mapselect" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Choose a map" data-i18n-aria="aria.chooseMap">
   <div class="panel map-panel">
     <div class="panel-body">
     <h2 data-i18n="maps.title">CHOOSE YOUR MAP</h2>
@@ -324,10 +325,10 @@
      RIGHT: the 6 upgrade tracks with real current → next-level previews.
      All IDs kept: btn-upg-prev/next, upg-car-name/status, upgrades-coins,
      upg-bars, upgrades-list, upgrades-msg, btn-upgrades-back. -->
-<div id="upgrades" class="overlay dim hidden" role="dialog" aria-label="Upgrades">
+<div id="upgrades" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Upgrades">
   <div class="panel">
     <div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="performance"></div>
-    <h2 id="upgrades-title">UPGRADES</h2>
+    <h2 id="upgrades-title" data-i18n="screen.upgrades">UPGRADES</h2>
     <div class="panel-body">
     <div class="upg-head">
       <button class="btn ghost small" id="btn-upg-prev" title="Previous car" aria-label="Previous car">&lsaquo;</button>
@@ -345,15 +346,15 @@
         <div class="upg-summary" id="upg-summary"></div>
       </div>
       <div class="upg-tracks">
-        <h3>TUNING &middot; 6 TRACKS &times; 5 LEVELS</h3>
+        <h3 data-i18n="screen.upgradesSub">TUNING &middot; 6 TRACKS &times; 5 LEVELS</h3>
         <div id="upgrades-list"></div>
         <div id="upgrades-msg"></div>
       </div>
     </div>
         </div>
     <div class="row panel-foot" style="margin-top:8px;">
-      <button class="btn gold" id="btn-upg-buyall">BUY ALL NEXT LEVELS</button>
-      <button class="btn ghost" id="btn-upgrades-back">&larr; BACK TO GARAGE</button>
+      <button class="btn gold" id="btn-upg-buyall" data-i18n="screen.buyAll">BUY ALL NEXT LEVELS</button>
+      <button class="btn ghost" id="btn-upgrades-back" data-i18n="common.backGarage">&larr; BACK TO GARAGE</button>
     </div>
   </div>
 </div>
@@ -366,7 +367,7 @@
      btn-settings-reset, btn-settings-back, set-mute, set-piptips, …) so
      existing tests keep working; new controls get new IDs. Only the
      active tab page is shown; the panel body scrolls. -->
-<div id="settings" class="overlay dim hidden" role="dialog" aria-label="Settings">
+<div id="settings" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Settings">
   <div class="panel settings-panel">
     <div class="panel-body">
     <h2 style="text-align:center;" data-i18n="settings.title">SETTINGS</h2>
@@ -383,126 +384,129 @@
     </div>
 
     <div class="set-tabpage" data-stabpage="graphics">
-      <div class="set-cat"><h3 data-i18n="settings.tab.graphics">GRAPHICS</h3>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.tab.graphics">GRAPHICS</h3>
         <div class="set-row set-graphics-row"><label data-i18n="settings.graphicsPreset">Graphics preset</label><div class="seg seg-graphics" id="set-graphics"><button data-v="low" data-graphics="low" data-i18n="settings.low">LOW</button><button data-v="medium" data-graphics="medium" data-i18n="settings.medium">MEDIUM</button><button data-v="high" data-graphics="high" data-i18n="settings.high">HIGH</button><button data-v="ultra" data-graphics="ultra" data-i18n="settings.ultra">ULTRA</button></div></div>
         <div class="set-note" id="set-graphics-note"></div>
         <div class="set-note" data-i18n="settings.mobileDefault">On a phone, Apex starts on Low so driving stays smooth. You can raise it any time — your choice is saved.</div>
-        <div class="set-row"><label data-i18n="settings.resScale">Resolution scale</label><div class="seg" id="set-resscale"><button data-v="1">100%</button><button data-v="0.75">75%</button><button data-v="0.5">50%</button></div></div>
-        <div class="set-note">Lowering the render resolution is the fastest way to smooth play on a slow phone — the menus stay sharp.</div>
+        <div class="set-row"><label data-i18n="settings.resScale">Resolution scale</label><div class="seg" id="set-resscale"><button data-v="1">100%</button><button data-v="0.85">85%</button><button data-v="0.75">75%</button><button data-v="0.5">50%</button></div></div>
+        <div class="set-note" data-i18n="settings.resNote">Lowering the render resolution is the fastest way to smooth play on a slow phone — the menus stay sharp.</div>
         <div class="set-row"><label data-i18n="settings.shadows">Shadows</label><button class="btn ghost small" id="set-shadows">ON</button></div>
         <div class="set-row"><label data-i18n="settings.bloom">Bloom (glow)</label><button class="btn ghost small" id="set-bloom">ON</button></div>
         <div class="set-row"><label data-i18n="settings.particles">Particles (dust / snow / leaves)</label><div class="seg" id="set-particles"><button data-v="high" data-i18n="settings.high">HIGH</button><button data-v="low" data-i18n="settings.low">LOW</button><button data-v="off" data-i18n="common.off">OFF</button></div></div>
         <div class="set-row"><label data-i18n="settings.fpsCap">Frame rate cap</label><div class="seg" id="set-fpscap"><button data-v="unlimited" data-i18n="settings.unlimited">UNLIMITED</button><button data-v="60">60</button><button data-v="30">30</button></div></div>
         <div class="set-row"><label data-i18n="settings.fpsCounter">Show FPS counter</label><button class="btn ghost small" id="set-fpscounter">OFF</button></div>
-        <div class="set-row"><label>Live frame rate</label><span id="set-fps-live" style="font-weight:800">— FPS</span></div>
+        <div class="set-row"><label data-i18n="settings.liveFps">Live frame rate</label><span id="set-fps-live" style="font-weight:800">— FPS</span></div>
         <div class="set-row"><label data-i18n="settings.autoGraphics">Auto graphics (lowers quality if slow)</label><button class="btn ghost small" id="set-adaptive">ON</button></div>
         <div class="set-note" data-i18n="settings.autoNote">Auto graphics first lowers the render resolution a little, then steps the preset down if frames are still slow. Your chosen preset is never changed or saved over.</div>
-        <div class="set-row"><label data-i18n="settings.fullscreen">Fullscreen</label><button class="btn ghost small" id="set-fullscreen">ENTER FULLSCREEN</button></div>
+        <div class="set-row"><label data-i18n="settings.fullscreen">Fullscreen</label><button class="btn ghost small" id="set-fullscreen" data-i18n="settings.enterFullscreen">ENTER FULLSCREEN</button></div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="audio">
-      <div class="set-cat"><h3 data-i18n="settings.tab.audio">AUDIO</h3>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.tab.audio">AUDIO</h3>
         <div class="set-row"><label data-i18n="settings.master">Master volume</label><input type="range" id="set-master" min="0" max="100" value="70"><span id="set-master-val">70%</span></div>
         <div class="set-row"><label data-i18n="settings.engine">Engine volume</label><input type="range" id="set-engine" min="0" max="100" value="80"><span id="set-engine-val">80%</span></div>
         <div class="set-row"><label data-i18n="settings.music">Music volume</label><input type="range" id="set-music" min="0" max="100" value="50"><span id="set-music-val">50%</span></div>
-        <div class="set-row"><label>Ambience volume (wind, city hum, birds)</label><input type="range" id="set-ambience" min="0" max="100" value="80"><span id="set-ambience-val">80%</span></div>
+        <div class="set-row"><label data-i18n="settings.ambience">Ambience volume (wind, city hum, birds)</label><input type="range" id="set-ambience" min="0" max="100" value="80"><span id="set-ambience-val">80%</span></div>
         <div class="set-row"><label data-i18n="settings.sfx">Sound effects volume</label><input type="range" id="set-sfx" min="0" max="100" value="80"><span id="set-sfx-val">80%</span></div>
-        <div class="set-row"><label>Interface sounds (button clicks)</label><input type="range" id="set-ui" min="0" max="100" value="80"><span id="set-ui-val">80%</span></div>
+        <div class="set-row"><label data-i18n="settings.uiSounds">Interface sounds (button clicks)</label><input type="range" id="set-ui" min="0" max="100" value="80"><span id="set-ui-val">80%</span></div>
         <div class="set-row"><label data-i18n="settings.muteAll">Sound (mute all)</label><button class="btn ghost small" id="set-mute">SOUND ON</button></div>
-        <div class="set-row"><label>Music muted</label><button class="btn ghost small" id="set-musicmuted">OFF</button></div>
-        <div class="set-note">Music muted silences the music only — engine, effects and ambience keep playing.</div>
+        <div class="set-row"><label data-i18n="settings.musicMuted">Music muted</label><button class="btn ghost small" id="set-musicmuted">OFF</button></div>
+        <div class="set-note" data-i18n="settings.musicMutedNote">Music muted silences the music only — engine, effects and ambience keep playing.</div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="controls">
-      <div class="set-cat"><h3>KEYBOARD</h3>
-        <div class="set-note">Tap a key, then press the new key. If the key is already used, the two actions swap. Escape, Space and Enter are always reserved and cannot be bound.</div>
-        <div class="set-row"><label>Accelerate</label><button class="btn ghost small keybind" data-action="gas" id="keybind-gas">W</button></div>
-        <div class="set-row"><label>Brake</label><button class="btn ghost small keybind" data-action="brake" id="keybind-brake">S</button></div>
-        <div class="set-row"><label>Steer left</label><button class="btn ghost small keybind" data-action="left" id="keybind-left">A</button></div>
-        <div class="set-row"><label>Steer right</label><button class="btn ghost small keybind" data-action="right" id="keybind-right">D</button></div>
-        <div class="set-row"><label>Nitro</label><button class="btn ghost small keybind" data-action="nitro" id="keybind-nitro">N</button></div>
-        <div class="set-row"><label>Switch camera</label><button class="btn ghost small keybind" data-action="camera" id="keybind-camera">C</button></div>
-        <div class="set-row"><label>Pause</label><button class="btn ghost small keybind" data-action="pause" id="keybind-pause">P</button></div>
-        <div class="set-row"><label>Restart run</label><button class="btn ghost small keybind" data-action="restart" id="keybind-restart">R</button></div>
-        <div class="set-note">Arrow keys always work as well as your chosen keys. Reset Defaults (below) restores W A S D.</div>
+      <div class="set-cat"><h3 data-i18n="settings.keyboard">KEYBOARD</h3>
+        <div class="set-note" data-i18n="settings.keybindNote">Tap a key, then press the new key. If the key is already used, the two actions swap. Escape, Space and Enter are always reserved and cannot be bound.</div>
+        <div class="set-row"><label data-i18n="settings.accelerate">Accelerate</label><button class="btn ghost small keybind" data-action="gas" id="keybind-gas">W</button></div>
+        <div class="set-row"><label data-i18n="settings.brake">Brake</label><button class="btn ghost small keybind" data-action="brake" id="keybind-brake">S</button></div>
+        <div class="set-row"><label data-i18n="settings.steerLeft">Steer left</label><button class="btn ghost small keybind" data-action="left" id="keybind-left">A</button></div>
+        <div class="set-row"><label data-i18n="settings.steerRight">Steer right</label><button class="btn ghost small keybind" data-action="right" id="keybind-right">D</button></div>
+        <div class="set-row"><label data-i18n="settings.nitro">Nitro</label><button class="btn ghost small keybind" data-action="nitro" id="keybind-nitro">N</button></div>
+        <div class="set-row"><label data-i18n="settings.switchCamera">Switch camera</label><button class="btn ghost small keybind" data-action="camera" id="keybind-camera">C</button></div>
+        <div class="set-row"><label data-i18n="settings.pause">Pause</label><button class="btn ghost small keybind" data-action="pause" id="keybind-pause">P</button></div>
+        <div class="set-row"><label data-i18n="settings.restartRun">Restart run</label><button class="btn ghost small keybind" data-action="restart" id="keybind-restart">R</button></div>
+        <div class="set-note" data-i18n="settings.arrowsNote">Arrow keys always work as well as your chosen keys. Reset Defaults (below) restores W A S D.</div>
       </div>
-      <div class="set-cat"><h3>TOUCH</h3>
-        <div class="set-row"><label>Touch controls</label><div class="seg" id="set-controls"><button data-v="wheel">STEERING WHEEL</button><button data-v="buttons">BUTTONS</button></div></div>
-        <div class="set-row"><label>Touch control size</label><div class="seg" id="set-touchsize"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
-        <div class="set-row"><label>Steering sensitivity</label><input type="range" id="set-sens" min="0.5" max="2" step="0.1" value="1"><span id="set-sens-val">1.0&times;</span></div>
-        <div class="set-row"><label>Tilt steering (phone)</label><button class="btn ghost small" id="set-tilt">OFF</button><button class="btn ghost small" id="btn-tilt-calibrate">CALIBRATE</button></div>
-        <div class="set-note">Calibrate zeroes your current hold angle — hold the phone the way you like to drive, then tap CALIBRATE. Tilt stays off until you turn it on.</div>
+      <div class="set-cat"><h3 data-i18n="settings.touch">TOUCH</h3>
+        <div class="set-row"><label data-i18n="settings.touchControls">Touch controls</label><div class="seg" id="set-controls"><button data-v="wheel" data-i18n="settings.steeringWheel">STEERING WHEEL</button><button data-v="buttons" data-i18n="settings.buttons">BUTTONS</button></div></div>
+        <div class="set-row"><label data-i18n="settings.touchSize">Touch control size</label><div class="seg" id="set-touchsize"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
+        <div class="set-row"><label data-i18n="settings.sensitivity">Steering sensitivity</label><input type="range" id="set-sens" min="0.5" max="2" step="0.1" value="1"><span id="set-sens-val">1.0&times;</span></div>
+        <div class="set-row"><label data-i18n="settings.tilt">Tilt steering (phone)</label><button class="btn ghost small" id="set-tilt">OFF</button><button class="btn ghost small" id="btn-tilt-calibrate" data-i18n="settings.calibrate">CALIBRATE</button></div>
+        <div class="set-note" data-i18n="settings.tiltNote">Calibrate zeroes your current hold angle — hold the phone the way you like to drive, then tap CALIBRATE. Tilt stays off until you turn it on.</div>
       </div>
-      <div class="set-cat"><h3>GAMEPAD</h3>
-        <div class="set-note" id="gamepad-status">No gamepad detected — connect one and press any button.</div>
-        <div class="set-row"><label>Steer</label><span class="set-val">Left stick / D-pad (fixed)</span></div>
-        <div class="set-row"><label>Accelerate</label><span class="set-val">Right trigger (fixed)</span></div>
-        <div class="set-row"><label>Brake</label><span class="set-val">Left trigger (fixed)</span></div>
+      <div class="set-cat"><h3 data-i18n="settings.gamepad">GAMEPAD</h3>
+        <div class="set-note" id="gamepad-status" data-i18n="settings.noGamepad">No gamepad detected — connect one and press any button.</div>
+        <div class="set-row"><label data-i18n="settings.steer">Steer</label><span class="set-val" data-i18n="settings.fixedStick">Left stick / D-pad (fixed)</span></div>
+        <div class="set-row"><label>Accelerate</label><span class="set-val" data-i18n="settings.fixedRt">Right trigger (fixed)</span></div>
+        <div class="set-row"><label>Brake</label><span class="set-val" data-i18n="settings.fixedLt">Left trigger (fixed)</span></div>
         <div class="set-row"><label>Nitro</label><button class="btn ghost small padbind" data-action="nitro" id="padbind-nitro">BUTTON 0 (A)</button></div>
         <div class="set-row"><label>Switch camera</label><button class="btn ghost small padbind" data-action="camera" id="padbind-camera">BUTTON 2 (X)</button></div>
         <div class="set-row"><label>Pause</label><button class="btn ghost small padbind" data-action="pause" id="padbind-pause">BUTTON 9 (START)</button></div>
-        <div class="set-note">Tap a button above, then press the gamepad button you want. Steering and triggers cannot be remapped — that is how gamepads report them.</div>
+        <div class="set-note" data-i18n="settings.padNote">Tap a button above, then press the gamepad button you want. Steering and triggers cannot be remapped — that is how gamepads report them.</div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="gameplay">
-      <div class="set-cat"><h3 data-i18n="settings.tab.gameplay">GAMEPLAY</h3>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.tab.gameplay">GAMEPLAY</h3>
         <div class="set-row"><label data-i18n="settings.camera">Camera</label><div class="seg" id="set-camera"><button data-v="chase" data-i18n="settings.chase">CHASE</button><button data-v="cockpit" data-i18n="settings.cockpit">COCKPIT</button></div></div>
         <div class="set-row"><label data-i18n="settings.speedUnits">Speed units</label><div class="seg" id="set-speedunits"><button data-v="kmh">KM/H</button><button data-v="mph">MPH</button></div></div>
         <div class="set-row"><label data-i18n="settings.hudSize">HUD size</label><div class="seg" id="set-hudscale"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
         <div class="set-row"><label data-i18n="settings.easyMode">Easy Mode (slower traffic, wider gaps)</label><button class="btn ghost small" id="set-easymode">OFF</button></div>
-        <div class="set-row"><label>Auto-accelerate (no need to hold W / GAS)</label><button class="btn ghost small" id="set-autoaccel">OFF</button></div>
-        <div class="set-row"><label>Lane assist (gentle steering help toward the lane centre)</label><button class="btn ghost small" id="set-laneassist">OFF</button></div>
-        <div class="set-row"><label>Speed limit (caps top speed at about 72% — also on in Easy Mode)</label><button class="btn ghost small" id="set-speedlimit">OFF</button></div>
-        <div class="set-row"><label>Headlights (L key or HUD button — real lights, visible at night)</label><button class="btn ghost small" id="set-headlights">OFF</button></div>
-        <div class="set-note">Easy Mode turns lane assist and the speed limit on automatically.</div>
-        <div class="set-row"><label data-i18n="settings.weather">Weather</label><div class="seg" id="set-weather"><button data-v="auto" data-i18n="settings.weatherAuto">AUTO</button><button data-v="calm" data-i18n="settings.weatherCalm">CALM</button></div></div>
+        <div class="set-row"><label data-i18n="settings.autoAccel">Auto-accelerate (no need to hold W / GAS)</label><button class="btn ghost small" id="set-autoaccel">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.laneAssist">Lane assist (gentle steering help toward the lane centre)</label><button class="btn ghost small" id="set-laneassist">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.speedLimit">Speed limit (caps top speed at about 72% — also on in Easy Mode)</label><button class="btn ghost small" id="set-speedlimit">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.headlights">Headlights (L key or HUD button — real lights, visible at night)</label><button class="btn ghost small" id="set-headlights">OFF</button></div>
+        <div class="set-note" data-i18n="settings.easyNote">Easy Mode turns lane assist and the speed limit on automatically.</div>
+        <div class="set-row"><label data-i18n="settings.weather">Weather</label><div class="seg" id="set-weather"><button data-v="auto" data-i18n="settings.weatherAuto">AUTO</button><button data-v="calm" data-i18n="settings.weatherCalm">CALM</button><button data-v="wild" data-i18n="settings.weatherWild">WILD</button></div></div>
         <div class="set-note" data-i18n="settings.weatherNote">Auto: weather fits the map and arrives as you drive — sandstorms in Desert Dunes, heavy snow on Snow Peaks, rain in the forest and city. You always get a friendly warning first. Calm: no weather hazards at all.</div>
-        <div class="set-row"><label>Replay tutorial</label><button class="btn ghost small" id="btn-replay-tutorial">REPLAY TUTORIAL</button></div>
-        <div class="set-row"><label>Friend challenge seed</label><button class="btn ghost small" id="btn-seed">SHOW MY SEED</button></div>
-        <div class="set-row"><label>Enter a friend's seed</label><input type="text" id="set-seed-input" placeholder="SUN-E9IX" maxlength="8" style="width:180px;"><button class="btn ghost small" id="btn-seed-apply">USE SEED</button></div>
+        <div class="set-row"><label data-i18n="settings.replayTutorial">Replay tutorial</label><button class="btn ghost small" id="btn-replay-tutorial" data-i18n="settings.replayTutorialBtn">REPLAY TUTORIAL</button></div>
+        <div class="set-row"><label data-i18n="settings.friendSeed">Friend challenge seed</label><button class="btn ghost small" id="btn-seed" data-i18n="settings.showSeed">SHOW MY SEED</button></div>
+        <div class="set-row"><label data-i18n="settings.enterSeed">Enter a friend's seed</label><input type="text" id="set-seed-input" placeholder="SUN-E9IX" maxlength="8" style="width:180px;"><button class="btn ghost small" id="btn-seed-apply" data-i18n="settings.useSeed">USE SEED</button><div class="set-note" data-i18n="settings.seedNote">A seed is a short code for one exact road. A friend can share theirs so you drive the same road.</div></div>
         <div class="set-note" id="seed-note"></div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="accessibility">
-      <div class="set-cat"><h3 data-i18n="settings.tab.accessibility">ACCESSIBILITY</h3>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.tab.accessibility">ACCESSIBILITY</h3>
         <div class="set-row"><label data-i18n="settings.textSize">Text size</label><div class="seg" id="set-textsize"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button></div></div>
-        <div class="set-row"><label>Colour-blind friendly colours</label><button class="btn ghost small" id="set-colorblind">OFF</button></div>
-        <div class="set-note">Colour-blind mode swaps green/red for blue/orange. Important states always show words and icons too, never colour alone.</div>
+        <div class="set-row"><label data-i18n="settings.colourblind">Colour-blind friendly colours</label><button class="btn ghost small" id="set-colorblind">OFF</button></div>
+        <div class="set-note" data-i18n="settings.colourblindNote">Colour-blind mode swaps green/red for blue/orange. Important states always show words and icons too, never colour alone.</div>
         <div class="set-row"><label data-i18n="settings.reduceMotion">Reduce motion</label><button class="btn ghost small" id="set-motion">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.comfortCam">Comfort camera (gentle speed feel)</label><button class="btn ghost small" id="set-comfortcam">ON</button></div>
+        <div class="set-note" data-i18n="settings.comfortNote">Comfort camera softens the speed zoom, camera sway and shake so long drives stay easy on the eyes.</div>
+        <div class="set-row"><label data-i18n="settings.brightness">Brightness</label><div class="seg" id="set-brightness"><button data-v="0.9" data-i18n="settings.soft">SOFT</button><button data-v="1" data-i18n="settings.normal">NORMAL</button><button data-v="1.1" data-i18n="settings.bright">BRIGHT</button></div></div>
         <div class="set-row"><label data-i18n="settings.highContrast">High contrast</label><button class="btn ghost small" id="set-highcontrast">OFF</button></div>
-        <div class="set-note">High contrast makes panels darker and text, borders and buttons brighter.</div>
-        <div class="set-row"><label>Subtitles for sound cues</label><button class="btn ghost small" id="set-subtitles">OFF</button></div>
-        <div class="set-note">Shows a short caption for near-misses, power-ups, nitro and crashes, so you never miss a sound cue.</div>
+        <div class="set-note" data-i18n="settings.hcNote">High contrast makes panels darker and text, borders and buttons brighter.</div>
+        <div class="set-row"><label data-i18n="settings.subtitles">Subtitles for sound cues</label><button class="btn ghost small" id="set-subtitles">OFF</button></div>
+        <div class="set-note" data-i18n="settings.subtitlesNote">Shows a short caption for near-misses, power-ups, nitro and crashes, so you never miss a sound cue.</div>
         <div class="set-row"><label data-i18n="settings.haptics">Haptics (vibration)</label><button class="btn ghost small" id="set-haptics">ON</button></div>
-        <div class="set-row"><label>Break reminder (after 30 min)</label><button class="btn ghost small" id="set-break">OFF</button></div>
+        <div class="set-row"><label data-i18n="settings.breakReminder">Break reminder (after 30 min)</label><button class="btn ghost small" id="set-break">OFF</button></div>
         <div class="set-row"><label data-i18n="settings.pipTips">Pip tips (co-driver hints)</label><button class="btn ghost small" id="set-piptips">ON</button></div>
-        <div class="set-note">Pip only appears in the tips ticker and tutorial hints — never in celebrations or results. Turn it off to hide Pip completely.</div>
+        <div class="set-note" data-i18n="settings.pipNote">Pip only appears in the tips ticker and tutorial hints — never in celebrations or results. Turn it off to hide Pip completely.</div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="profile">
-      <div class="set-cat"><h3>PROFILE AND DATA</h3>
-        <div class="set-row"><label>Current player</label><span class="set-val" id="set-profile-line">Ace</span><button class="btn ghost small" id="btn-set-profile">MANAGE PLAYERS</button></div>
-        <div class="set-row"><label>Save file — export</label><button class="btn ghost small" id="btn-export-save">DOWNLOAD SAVE</button></div>
-        <div class="set-note">Downloads your whole save (coins, cars, upgrades, missions, settings) as one JSON file. Keep it as a backup.</div>
-        <div class="set-row"><label>Save file — import</label><button class="btn ghost small" id="btn-import-save">CHOOSE SAVE FILE</button><input type="file" id="import-save-file" accept=".json,application/json" class="hidden"></div>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.profileData">PROFILE AND DATA</h3>
+        <div class="set-row"><label data-i18n="settings.currentPlayer">Current player</label><span class="set-val" id="set-profile-line">Ace</span><button class="btn ghost small" id="btn-set-profile" data-i18n="settings.managePlayers">MANAGE PLAYERS</button></div>
+        <div class="set-row"><label data-i18n="settings.exportSave">Save file — export</label><button class="btn ghost small" id="btn-export-save" data-i18n="settings.downloadSave">DOWNLOAD SAVE</button></div>
+        <div class="set-note" data-i18n="settings.exportNote">Downloads your whole save (coins, cars, upgrades, missions, settings) as one JSON file. Keep it as a backup.</div>
+        <div class="set-row"><label data-i18n="settings.importSave">Save file — import</label><button class="btn ghost small" id="btn-import-save" data-i18n="settings.chooseSave">CHOOSE SAVE FILE</button><input type="file" id="import-save-file" accept=".json,application/json" class="hidden"></div>
         <div class="set-note" id="import-note">Importing replaces your current save. A file that is not a valid Apex Cockpit save is rejected and your current save is left untouched.</div>
-        <div class="set-row"><label>Reset everything</label><button class="btn ghost small" id="btn-full-reset">RESET ALL DATA</button></div>
+        <div class="set-row"><label data-i18n="settings.resetAll">Reset everything</label><button class="btn ghost small" id="btn-full-reset" data-i18n="settings.resetAllBtn">RESET ALL DATA</button></div>
         <div class="set-note">Deletes all progress, cars, coins and settings and restarts at the first-run screen. Tap twice to confirm.</div>
         <div class="set-row"><label data-i18n="settings.install">Install app (play offline)</label><button class="btn ghost small hidden" id="btn-install-app" data-i18n="settings.installBtn">INSTALL APP</button></div>
-        <div class="set-note" id="install-note">Install Apex Cockpit on this device to play offline, straight from your home screen.</div>
+        <div class="set-note" id="install-note" data-i18n="settings.installNote">Install Apex Cockpit on this device to play offline, straight from your home screen.</div>
       </div>
     </div>
 
     <div class="set-tabpage hidden" data-stabpage="help">
-      <div class="set-cat"><h3>CREDITS AND HELP</h3>
+      <div class="set-cat"><h3 class="dup-heading" data-i18n="settings.creditsHelp">CREDITS AND HELP</h3>
         <div class="set-note" id="settings-credits">Cars: &ldquo;Hot Hatchback&rdquo;, &ldquo;Sport Sedan&rdquo;, &ldquo;Luxury SUV&rdquo;, &ldquo;Mid-Engine Supercar&rdquo;, &ldquo;Grand Tourer&rdquo; by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 &mdash; recoloured. Traffic cars: Kenney Car Kit, CC0. Built with Three.js. Apex Cockpit is a free, offline game &mdash; no ads, no purchases, no accounts, no tracking. Stuck? Steer A/D, accelerate W, brake S, pause Esc, switch camera C.</div>
         <div class="set-note">How to play: steer with A / D or the arrow keys, accelerate with W, brake with S, nitro with N, switch camera with C, pause with Esc or P, restart a run with R. On a phone, drag the wheel or use the buttons, and hold GAS to drive. Change any key on the CONTROLS tab.</div>
-        <div class="set-note" id="settings-version">Apex Cockpit v1.11.0 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
+        <div class="set-note" id="settings-version">Apex Cockpit v1.12.0 — free, offline, no ads, no purchases, no accounts, no tracking.</div>
       </div>
     </div>
         </div>
@@ -517,7 +521,7 @@
      progress (see achievementProgress() in main.js). IDs kept.
      Phase E: category filter chips + rarity badges + SVG icons + NEW
      claim animation for freshly unlocked achievements. -->
-<div id="achievements" class="overlay dim hidden" role="dialog" aria-label="Achievements">
+<div id="achievements" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Achievements">
   <div class="panel">
     <div class="panel-body">
     <h2 style="text-align:center;">ACHIEVEMENTS</h2>
@@ -527,26 +531,26 @@
     <div id="ach-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-ach-back">&larr; BACK TO MENU</button>
+      <button class="btn ghost" id="btn-ach-back" data-i18n="common.back">&larr; BACK TO MENU</button>
     </div>
   </div>
 </div>
 
 <!-- Game modes -->
-<div id="modes" class="overlay dim hidden" role="dialog" aria-label="Game modes">
+<div id="modes" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Game modes">
   <div class="panel">
     <h2 data-i18n="modes.title">GAME MODES</h2>
     <div class="panel-body">
     <div class="sub" style="text-align:center;" data-i18n="modes.sub">Pick how you want to drive. Every mode is a real game, not a card.</div>
     <div id="mode-grid">
-      <button class="mode-card" id="mode-endless"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" id="mode-img-endless" src="assets/previews/city.webp" alt="Endless Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg> Endless Drive</b><span>The classic run: dodge traffic, collect coins, chase your best distance. A crash ends the run.</span><span class="mode-tag">ON YOUR SELECTED MAP</span><span class="mode-stat" id="mode-stat-endless"></span></button>
-      <button class="mode-card" id="mode-mission"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Mission Mode preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg> Mission Mode</b><span>25 missions across 5 maps — distance, coins, near-misses, speed, timed runs and off-road driving. Earn coin rewards.</span><span class="mode-tag">25 MISSIONS</span><span class="mode-stat" id="mode-stat-mission"></span></button>
-      <button class="mode-card" id="mode-timetrial"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/highway.webp" alt="Time Trial preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Time Trial</b><span>Race 2 km against the clock on any map, through 4 checkpoints. Beat your best time per map.</span><span class="mode-tag">2 KM &middot; 4 CHECKPOINTS</span><span class="mode-stat" id="mode-stat-timetrial"></span></button>
-      <button class="mode-card" id="mode-checkpoint"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/snow.webp" alt="Checkpoint Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> Checkpoint Rush</b><span>Beat the clock — 60 seconds to start, +15 seconds at every 500 m checkpoint. Reach 2 km to finish.</span><span class="mode-tag">60 S &middot; +15 S PER CHECKPOINT</span><span class="mode-stat" id="mode-stat-checkpoint"></span></button>
-      <button class="mode-card" id="mode-daily"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Daily Challenge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> Daily Challenge</b><span>Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.</span><span class="mode-tag">SEEDED ROAD &middot; TODAY ONLY</span><span class="mode-stat" id="mode-stat-daily"></span></button>
-      <button class="mode-card" id="mode-convoy"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/forest.webp" alt="Convoy Dodge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg> Convoy Dodge</b><span>Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?</span><span class="mode-tag">HEAVY TRAFFIC &middot; FREE LANE GUARANTEED</span><span class="mode-stat" id="mode-stat-convoy"></span></button>
-      <button class="mode-card" id="mode-coinrush"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/desert.webp" alt="Coin Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a5.5 5.5 0 1 1 5 5.5"/></svg> Coin Rush</b><span>Dense coin routes, tighter traffic, double coin pickups. Epic &amp; Legendary cars earn +25% more.</span><span class="mode-tag">DOUBLE COINS &middot; TIGHT TRAFFIC</span><span class="mode-stat" id="mode-stat-coinrush"></span></button>
-      <button class="mode-card" id="mode-freedrive"><img width="480" height="270" class="mode-img" loading="eager" decoding="async" src="assets/cars/thumbs/trail_titan.webp" alt="Free Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg> Free Drive</b><span>Relaxed driving on your selected map — no timer, no crash-ends-run. Bumps just slow you down. Coins still count.</span><span class="mode-tag">NO PRESSURE</span><span class="mode-stat" id="mode-stat-freedrive"></span></button>
+      <button class="mode-card" id="mode-endless"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" id="mode-img-endless" src="assets/previews/city.webp" alt="Endless Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg> <span data-i18n="mode.endless.name">Endless Drive</span></b><span data-i18n="mode.endless.desc">The classic run: dodge traffic, collect coins, chase your best distance. A crash ends the run.</span><span class="mode-tag" data-i18n="mode.endless.tag">ON YOUR SELECTED MAP</span><span class="mode-stat" id="mode-stat-endless"></span></button>
+      <button class="mode-card" id="mode-mission"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Mission Mode preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 3.5 2.5 3.5H6"/></svg> <span data-i18n="mode.mission.name">Mission Mode</span></b><span data-i18n="mode.mission.desc">25 missions across 5 maps — distance, coins, near-misses, speed, timed runs and off-road driving. Earn coin rewards.</span><span class="mode-tag" data-i18n="mode.mission.tag">25 MISSIONS</span><span class="mode-stat" id="mode-stat-mission"></span></button>
+      <button class="mode-card" id="mode-timetrial"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/highway.webp" alt="Time Trial preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg> <span data-i18n="mode.timetrial.name">Time Trial</span></b><span data-i18n="mode.timetrial.desc">Race 2 km against the clock on any map, through 4 checkpoints. Beat your best time per map.</span><span class="mode-tag" data-i18n="mode.timetrial.tag">2 KM &middot; 4 CHECKPOINTS</span><span class="mode-stat" id="mode-stat-timetrial"></span></button>
+      <button class="mode-card" id="mode-checkpoint"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/snow.webp" alt="Checkpoint Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h13l-2.5 3.5L18 11H5"/><path d="M9 21h10"/></svg> <span data-i18n="mode.checkpoint.name">Checkpoint Rush</span></b><span data-i18n="mode.checkpoint.desc">Beat the clock — 60 seconds to start, +15 seconds at every 500 m checkpoint. Reach 2 km to finish.</span><span class="mode-tag" data-i18n="mode.checkpoint.tag">60 S &middot; +15 S PER CHECKPOINT</span><span class="mode-stat" id="mode-stat-checkpoint"></span></button>
+      <button class="mode-card" id="mode-daily"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/city.webp" alt="Daily Challenge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> <span data-i18n="mode.daily.name">Daily Challenge</span></b><span data-i18n="mode.daily.desc">Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.</span><span class="mode-tag" data-i18n="mode.daily.tag">SEEDED ROAD &middot; TODAY ONLY</span><span class="mode-stat" id="mode-stat-daily"></span></button>
+      <button class="mode-card" id="mode-convoy"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/forest.webp" alt="Convoy Dodge preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l1.5-4.5A2 2 0 0 1 7.4 6h9.2a2 2 0 0 1 1.9 1.5L20 12v5h-2.5M4 12v5h2.5M4 12h16"/><circle cx="8" cy="17" r="1.8"/><circle cx="16" cy="17" r="1.8"/></svg> <span data-i18n="mode.convoy.name">Convoy Dodge</span></b><span data-i18n="mode.convoy.desc">Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?</span><span class="mode-tag" data-i18n="mode.convoy.tag">HEAVY TRAFFIC &middot; FREE LANE GUARANTEED</span><span class="mode-stat" id="mode-stat-convoy"></span></button>
+      <button class="mode-card" id="mode-coinrush"><img width="1024" height="576" class="mode-img" loading="eager" decoding="async" src="assets/previews/desert.webp" alt="Coin Rush preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 14.5a5.5 5.5 0 1 1 5 5.5"/></svg> <span data-i18n="mode.coinrush.name">Coin Rush</span></b><span data-i18n="mode.coinrush.desc">Dense coin routes, tighter traffic, double coin pickups. Epic &amp; Legendary cars earn +25% more.</span><span class="mode-tag" data-i18n="mode.coinrush.tag">DOUBLE COINS &middot; TIGHT TRAFFIC</span><span class="mode-stat" id="mode-stat-coinrush"></span></button>
+      <button class="mode-card" id="mode-freedrive"><img width="480" height="270" class="mode-img" loading="eager" decoding="async" src="assets/cars/thumbs/trail_titan.webp" alt="Free Drive preview"><b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg> <span data-i18n="mode.freedrive.name">Free Drive</span></b><span data-i18n="mode.freedrive.desc">Relaxed driving on your selected map — no timer, no crash-ends-run. Bumps just slow you down. Coins still count.</span><span class="mode-tag" data-i18n="mode.freedrive.tag">NO PRESSURE</span><span class="mode-stat" id="mode-stat-freedrive"></span></button>
     </div>
         </div>
     <div class="row panel-foot" style="margin-top:18px;">
@@ -558,11 +562,11 @@
 <!-- Mission select — Redesign Phase D: header summary with real totals
      (missions done / 25, rewards claimed vs still to earn) + overall bar.
      Tabs, list and back button IDs unchanged. -->
-<div id="missions" class="overlay dim hidden" role="dialog" aria-label="Missions">
+<div id="missions" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Missions">
   <div class="panel">
     <h2>MISSIONS</h2>
     <div class="panel-body">
-    <div class="sub" style="text-align:center;">Finish one mission to unlock the next on that map. Rewards go straight to your coin wallet.</div>
+    <div class="sub" style="text-align:center;" data-i18n="screen.missionsSub">Finish one mission to unlock the next on that map. Rewards go straight to your coin wallet.</div>
     <div class="msn-summary">
       <div class="msn-head"><span id="msn-count"></span><span id="msn-rewards"></span></div>
       <div class="prog"><i id="msn-bar" style="width:0%"></i></div>
@@ -571,21 +575,21 @@
     <div id="mission-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-missions-back">&larr; BACK TO MODES</button>
+      <button class="btn ghost" id="btn-missions-back" data-i18n="common.backModes">&larr; BACK TO MODES</button>
     </div>
   </div>
 </div>
 
 <!-- Time trial map select -->
-<div id="ttmaps" class="overlay dim hidden" role="dialog" aria-label="Time trial maps">
+<div id="ttmaps" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Time trial maps">
   <div class="panel">
-    <h2>TIME TRIAL — PICK A MAP</h2>
+    <h2 data-i18n="screen.ttTitle">TIME TRIAL — PICK A MAP</h2>
     <div class="panel-body">
-    <div class="sub" style="text-align:center;">2 km, 4 checkpoints, one clock. Your best time is saved per map.</div>
+    <div class="sub" style="text-align:center;" data-i18n="screen.ttSub">2 km, 4 checkpoints, one clock. Your best time is saved per map.</div>
     <div id="tt-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-tt-back">&larr; BACK TO MODES</button>
+      <button class="btn ghost" id="btn-tt-back" data-i18n="common.backModes">&larr; BACK TO MODES</button>
     </div>
   </div>
 </div>
@@ -593,7 +597,7 @@
 <!-- Mission / time-trial result — Phase E (V2 overhaul): animated
      score breakdown (one row per line, staggered in), run stars, reward
      pop-ups, XP fill animation and a personal-best banner. -->
-<div id="result" class="overlay dim hidden" role="dialog" aria-label="Run result">
+<div id="result" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Run result">
   <div class="panel">
     <h2 id="result-title">MISSION COMPLETE</h2>
     <div class="panel-body">
@@ -629,7 +633,7 @@
 
 <!-- Pause — Phase E (V2 overhaul): blurred game background (the frozen
      run stays visible behind the panel) + live run stats. -->
-<div id="pause" class="overlay dim hidden" role="dialog" aria-label="Paused">
+<div id="pause" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Paused">
   <div class="panel">
     <h2 data-i18n="result.paused">PAUSED</h2>
     <div class="panel-body">
@@ -656,7 +660,7 @@
 </div>
 
 <!-- Game over -->
-<div id="gameover" class="overlay hidden" role="dialog" aria-label="Crashed, run over" style="background:rgba(26,8,14,.72);">
+<div id="gameover" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Crashed, run over" style="background:rgba(26,8,14,.72);">
   <div class="panel">
     <h2 class="crash" data-i18n="result.crashed">CRASHED</h2>
     <div class="panel-body">
@@ -673,7 +677,7 @@
     <div id="go-weather" class="result-weather"></div>
     <div class="unlock-progress" id="go-next-car"></div>
         </div>
-    <div id="go-revive-wrap"><button class="btn gold hidden" id="btn-revive">REVIVE</button><div id="go-easy-offer" class="hidden"><button class="btn ghost" id="btn-easy-offer">Try Easy Mode?</button></div><div id="go-pip" class="sub"></div></div>
+    <div id="go-revive-wrap"><button class="btn gold hidden" id="btn-revive">REVIVE</button><div id="go-easy-offer" class="hidden"><button class="btn ghost" id="btn-easy-offer" data-i18n="gameover.easyOffer">Try Easy Mode?</button></div><div id="go-pip" class="sub"></div></div>
     <div id="go-confetti" class="confetti"></div>
     <div class="row panel-foot">
       <button class="btn" id="btn-retry" data-i18n="result.driveAgain">&#8635; DRIVE AGAIN</button>
@@ -685,80 +689,80 @@
 
 
 <!-- Phase 5 screens -->
-<div id="onboard" class="overlay dim hidden" role="dialog" aria-label="Pick your driver">
-  <div class="panel"><h2>PICK YOUR DRIVER</h2><div class="panel-body">
-    <div class="sub">Choose a name and a driver — they stay on this device only, nothing is sent anywhere.</div>
+<div id="onboard" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Pick your driver">
+  <div class="panel"><h2 data-i18n="screen.onboardTitle">PICK YOUR DRIVER</h2><div class="panel-body">
+    <div class="sub" data-i18n="screen.onboardSub">Choose a name and a driver — they stay on this device only, nothing is sent anywhere.</div>
     <div id="onboard-names"></div>
-    <div class="set-row"><label>Or type your own name</label><input type="text" id="onboard-name-input" maxlength="12" placeholder="Your name"></div>
+    <div class="set-row"><label data-i18n="screen.onboardOwnName">Or type your own name</label><input type="text" id="onboard-name-input" maxlength="12" placeholder="Your name"></div>
     <div id="onboard-avatars"></div>
-    <div class="set-row"><label>Helmet colour</label><div id="onboard-helmets"></div></div>
+    <div class="set-row"><label data-i18n="screen.helmetColour">Helmet colour</label><div id="onboard-helmets"></div></div>
     <div id="onboard-msg"></div></div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-onboard-done">LET'S DRIVE!</button></div>
+    <div class="row panel-foot"><button class="btn ghost hidden" id="btn-onboard-cancel" data-i18n="common.cancel">CANCEL</button><button class="btn gold" id="btn-onboard-done" data-i18n="screen.letsDrive">LET'S DRIVE!</button></div>
   </div>
 </div>
-<div id="profile" class="overlay dim hidden" role="dialog" aria-label="Profile">
+<div id="profile" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Profile">
   <div class="panel"><h2>PROFILE</h2><div class="panel-body"><div id="profile-body"></div>
     <div id="profile-leaderboard"></div>
-    <div class="row" style="margin-top:10px;"><button class="btn ghost small" id="btn-add-profile">+ ADD PLAYER</button><button class="btn ghost small" id="btn-switch-profile">SWITCH PLAYER</button><button class="btn gold small" id="btn-profile-leaderboard">LEADERBOARD</button></div>
+    <div class="row" style="margin-top:10px;"><button class="btn ghost small" id="btn-add-profile" data-i18n="screen.addPlayer">+ ADD PLAYER</button><button class="btn ghost small" id="btn-switch-profile" data-i18n="screen.switchPlayer">SWITCH PLAYER</button><button class="btn gold small" id="btn-profile-leaderboard" data-i18n="screen.leaderboard">LEADERBOARD</button></div>
     <div id="profile-msg"></div></div>
-    <div class="row panel-foot"><button class="btn ghost" id="btn-profile-back">&larr; BACK TO MENU</button></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-profile-back" data-i18n="common.back">&larr; BACK TO MENU</button></div>
   </div>
 </div>
 <!-- Local Leaderboard — Phase E (V2 overhaul): per map AND per mode,
      built only from this device's players (the 5 local profiles + their
      best-run records). No network, no fake entries — a map/mode with no
      runs yet shows an honest empty state, not invented names or scores. -->
-<div id="leaderboard" class="overlay dim hidden" role="dialog" aria-label="Local leaderboard">
+<div id="leaderboard" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Local leaderboard">
   <div class="panel">
     <div class="panel-body">
     <h2 style="text-align:center;">LEADERBOARD</h2>
-    <div class="sub" style="text-align:center;">Local players on this device only — no network, no strangers, no fake scores.</div>
+    <div class="sub" style="text-align:center;" data-i18n="screen.leaderboardSub">Local players on this device only — no network, no strangers, no fake scores.</div>
     <div id="lb-mode-filters" class="lb-filters" role="group" aria-label="Filter by mode"></div>
     <div id="lb-map-filters" class="lb-filters" role="group" aria-label="Filter by map"></div>
     <div id="lb-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-lb-back">&larr; BACK TO PROFILE</button>
+      <button class="btn ghost" id="btn-lb-back" data-i18n="common.backProfile">&larr; BACK TO PROFILE</button>
     </div>
   </div>
 </div>
-<div id="quests" class="overlay dim hidden" role="dialog" aria-label="Quests">
-  <div class="panel"><h2>DAILY QUESTS</h2><div class="panel-body"><div id="quest-streak"></div><div id="quest-list"></div><h3 style="margin-top:14px;">WEEKLY CHALLENGES</h3><div id="quest-weekly"></div><div id="quest-grace"></div></div>
-    <div class="row panel-foot"><button class="btn ghost" id="btn-quests-back">&larr; BACK TO MENU</button></div>
+<div id="quests" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Quests">
+  <div class="panel"><h2 data-i18n="hub.dailyQuests">DAILY QUESTS</h2><div class="panel-body"><div id="quest-streak"></div><div id="quest-list"></div><h3 style="margin-top:14px;" data-i18n="screen.weekly">WEEKLY CHALLENGES</h3><div id="quest-weekly"></div><div id="quest-grace"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-quests-back" data-i18n="common.back">&larr; BACK TO MENU</button></div>
   </div>
 </div>
 <!-- Phase F: post-run replay highlight — the last 5 s of the run: a
   captured frame (PNG) + the run's final stretch. Save-as-GIF is not
   included (no offline GIF encoder is vendored); the frame saves as PNG. -->
-<div id="replay" class="overlay dim hidden" role="dialog" aria-label="Replay highlight">
-  <div class="panel"><h2>REPLAY HIGHLIGHT</h2><div class="panel-body">
-    <div class="sub">The last 5 seconds of your run — the highlight frame, saved as a PNG if you want it.</div>
-    <img id="replay-img" alt="Replay highlight frame" style="width:100%;border-radius:10px;background:#0b1020;">
+<div id="replay" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Run highlight">
+  <div class="panel"><h2 data-i18n="screen.replayTitle">REPLAY HIGHLIGHT</h2><div class="panel-body">
+    <div class="sub" data-i18n="screen.replaySub">The last 5 seconds of your run — the highlight frame, saved as a PNG if you want it.</div>
+    <img id="replay-img" alt="Highlight photo from the run" style="width:100%;border-radius:10px;background:#0b1020;">
     <div id="replay-stats" class="sub" style="margin-top:8px;"></div>
   </div>
     <div class="row panel-foot">
-      <button class="btn gold" id="btn-replay-download">SAVE PNG</button>
-      <button class="btn ghost" id="btn-replay-close">CLOSE</button>
+      <button class="btn gold" id="btn-replay-download" data-i18n="screen.savePng">SAVE PNG</button>
+      <button class="btn ghost" id="btn-replay-close" data-i18n="common.close">CLOSE</button>
     </div>
   </div>
 </div>
-<div id="roadpass" class="overlay dim hidden" role="dialog" aria-label="Road Pass">
-  <div class="panel"><h2>ROAD PASS</h2><div class="panel-body"><div class="sub">Free rewards for playing — same XP as your level. No payments, ever.</div><div id="roadpass-list"></div></div>
-    <div class="row panel-foot"><button class="btn ghost" id="btn-roadpass-back">&larr; BACK TO MENU</button></div>
+<div id="roadpass" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Road Pass">
+  <div class="panel"><h2>ROAD PASS</h2><div class="panel-body"><div class="sub" data-i18n="screen.roadPassSub">Free rewards for playing — same XP as your level. No payments, ever.</div><div id="roadpass-list"></div></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-roadpass-back" data-i18n="common.back">&larr; BACK TO MENU</button></div>
   </div>
 </div>
-<div id="collection" class="overlay dim hidden" role="dialog" aria-label="Collection">
+<div id="collection" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Collection">
   <div class="panel"><h2>COLLECTION</h2><div class="panel-body"><div id="collection-pct"></div><div id="collection-list"></div></div>
-    <div class="row panel-foot"><button class="btn ghost" id="btn-collection-back">&larr; BACK TO MENU</button></div>
+    <div class="row panel-foot"><button class="btn ghost" id="btn-collection-back" data-i18n="common.back">&larr; BACK TO MENU</button></div>
   </div>
 </div>
-<div id="customise" class="overlay dim hidden" role="dialog" aria-label="Customise car">
-  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="customise"></div><h2>CUSTOMISE</h2><div class="panel-body"><div id="customise-body"></div><div id="customise-msg"></div></div>
-    <div class="row panel-foot"><button class="btn" id="btn-customise-reset">RESET LOOK</button><button class="btn ghost" id="btn-customise-back">&larr; BACK TO GARAGE</button></div>
+<div id="customise" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Customise car">
+  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="customise"></div><h2 data-i18n="screen.customise">CUSTOMISE</h2><div class="panel-body"><div id="customise-body"></div><div id="customise-msg"></div></div>
+    <div class="row panel-foot"><button class="btn" id="btn-customise-reset" data-i18n="screen.resetLook">RESET LOOK</button><button class="btn ghost" id="btn-customise-back" data-i18n="common.backGarage">&larr; BACK TO GARAGE</button></div>
   </div>
 </div>
-<div id="spin" class="overlay dim hidden" role="dialog" aria-label="Daily spin">
-  <div class="panel"><h2>MYSTERY CRATE</h2><div class="panel-body">
+<div id="spin" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Daily spin">
+  <div class="panel"><h2 data-i18n="screen.mysteryCrate">MYSTERY CRATE</h2><div class="panel-body">
     <div class="crate-art" aria-hidden="true"><svg viewBox="0 0 220 150">
       <defs><linearGradient id="crateBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2a72"/><stop offset="1" stop-color="#171233"/></linearGradient>
       <linearGradient id="crateLid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe066"/><stop offset="1" stop-color="#f5a400"/></linearGradient></defs>
@@ -771,23 +775,23 @@
       <path d="M44 24l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM178 14l2.4 6.4 6.4 2.4-6.4 2.4L178 32l-2.4-6.4-6.4-2.4 6.4-2.4z" fill="#7fe6ff"/>
     </svg></div>
     <div id="spin-odds" class="sub"></div><div id="spin-result" style="font-size:18px;font-weight:800;margin:14px 0;"></div></div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-spin-open">OPEN CRATE</button><button class="btn ghost" id="btn-spin-back">BACK</button></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-spin-open" data-i18n="common.openCrate">OPEN CRATE</button><button class="btn ghost" id="btn-spin-back" data-i18n="common.backPlain">BACK</button></div>
   </div>
 </div>
-<div id="photo" class="overlay dim hidden" role="dialog" aria-label="Photo mode">
-  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="photo"></div><h2>PHOTO MODE</h2><div class="panel-body"><img id="photo-img" alt="Your car photo" style="max-width:100%;border-radius:12px;"><div class="sub">Saved on this device only — nothing is uploaded.</div>
+<div id="photo" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Photo mode">
+  <div class="panel"><div class="garage-tabs" role="tablist" aria-label="Garage sections" data-tab="photo"></div><h2 data-i18n="screen.photoMode">PHOTO MODE</h2><div class="panel-body"><img id="photo-img" alt="Your car photo" style="max-width:100%;border-radius:12px;"><div class="sub" data-i18n="screen.photoSub">Saved on this device only — nothing is uploaded.</div>
     <div class="photo-controls">
-      <div class="set-row"><label>Field of view</label><input type="range" id="photo-fov" min="30" max="70" value="50" aria-label="Field of view"><span id="photo-fov-val">50°</span></div>
-      <div class="set-row"><label>Filter</label><div class="photo-seg" id="photo-filters"><button class="chip-btn sel" data-filter="none">None</button><button class="chip-btn" data-filter="vivid">Vivid</button><button class="chip-btn" data-filter="warm">Warm</button><button class="chip-btn" data-filter="mono">Mono</button><button class="chip-btn" data-filter="rainy">Rainy</button><button class="chip-btn" data-filter="snowy">Snowy</button><button class="chip-btn" data-filter="sandy">Sandy</button></div></div>
-      <div class="set-row"><label>Time of day</label><div class="photo-seg" id="photo-tod"><button class="chip-btn sel" data-tod="day">Day</button><button class="chip-btn" data-tod="sunset">Sunset</button><button class="chip-btn" data-tod="night">Night</button></div></div>
-      <div class="sub">Drag to orbit &middot; scroll or pinch to zoom. The filter and time of day are baked into the saved PNG.</div>
+      <div class="set-row"><label data-i18n="screen.zoom">Field of view</label><input type="range" id="photo-fov" min="30" max="70" value="50" aria-label="Field of view"><span id="photo-fov-val">50°</span></div>
+      <div class="set-row"><label data-i18n="screen.filter">Filter</label><div class="photo-seg" id="photo-filters"><button class="chip-btn sel" data-filter="none" data-i18n="photo.none">None</button><button class="chip-btn" data-filter="vivid" data-i18n="photo.vivid">Vivid</button><button class="chip-btn" data-filter="warm" data-i18n="photo.warm">Warm</button><button class="chip-btn" data-filter="mono" data-i18n="photo.mono">Mono</button><button class="chip-btn" data-filter="rainy" data-i18n="photo.rainy">Rainy</button><button class="chip-btn" data-filter="snowy" data-i18n="photo.snowy">Snowy</button><button class="chip-btn" data-filter="sandy" data-i18n="photo.sandy">Sandy</button></div></div>
+      <div class="set-row"><label data-i18n="screen.timeOfDay">Time of day</label><div class="photo-seg" id="photo-tod"><button class="chip-btn sel" data-tod="day" data-i18n="photo.day">Day</button><button class="chip-btn" data-tod="sunset" data-i18n="photo.sunset">Sunset</button><button class="chip-btn" data-tod="night" data-i18n="photo.night">Night</button></div></div>
+      <div class="sub" data-i18n="screen.photoHint">Drag to orbit &middot; scroll or pinch to zoom. The filter and time of day are baked into the saved PNG.</div>
     </div></div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-photo-capture">CAPTURE</button><a class="btn gold" id="btn-photo-download" download="apex-cockpit-photo.png">DOWNLOAD PNG</a><button class="btn ghost" id="btn-photo-back">BACK</button></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-photo-capture" data-i18n="screen.capture">CAPTURE</button><a class="btn" id="btn-photo-download" download="apex-cockpit-photo.png" data-i18n="screen.downloadPng">DOWNLOAD PNG</a><button class="btn ghost" id="btn-photo-back" data-i18n="common.backPlain">BACK</button></div>
   </div>
 </div>
-<div id="levelup" class="overlay dim hidden" role="dialog" aria-label="Level up">
+<div id="levelup" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Level up">
   <div class="panel"><h2 id="levelup-title">LEVEL UP!</h2><div class="panel-body"><div id="levelup-body" style="font-size:17px;"></div><div id="levelup-confetti" class="confetti"></div></div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-levelup-ok">AWESOME!</button></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-levelup-ok" data-i18n="common.awesome">AWESOME!</button></div>
   </div>
 </div>
 <!-- v1.7.0 Task D: car-unlock celebration. Shown immediately when a
@@ -802,28 +806,28 @@
     <div id="car-unlock-body" style="font-size:16px;text-align:center;"></div>
     <div id="car-unlock-confetti" class="confetti"></div></div>
     <div class="row panel-foot">
-      <button class="btn gold" id="btn-unlock-drive">&#9654; DRIVE</button>
-      <button class="btn" id="btn-unlock-select">SELECT</button>
-      <button class="btn ghost" id="btn-unlock-close">LATER</button>
+      <button class="btn gold" id="btn-unlock-drive" data-i18n="common.drive">&#9654; DRIVE</button>
+      <button class="btn" id="btn-unlock-select" data-i18n="common.select">SELECT</button>
+      <button class="btn ghost" id="btn-unlock-close" data-i18n="common.later">LATER</button>
     </div>
   </div>
 </div>
-<div id="break-reminder" class="overlay dim hidden" role="dialog" aria-label="Time for a break">
-  <div class="panel"><h2>TIME FOR A BREAK?</h2><div class="panel-body"><p>You have been driving for 30 minutes. A little rest keeps racing fun!</p></div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-break-ok">OK, THANKS!</button><button class="btn ghost" id="btn-break-keep">KEEP DRIVING</button></div>
+<div id="break-reminder" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Time for a break">
+  <div class="panel"><h2 data-i18n="screen.breakTitle">TIME FOR A BREAK?</h2><div class="panel-body"><p data-i18n="screen.breakBody">You have been driving for 30 minutes. A little rest keeps racing fun!</p></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-break-ok" data-i18n="screen.breakOk">OK, THANKS!</button><button class="btn ghost" id="btn-break-keep" data-i18n="screen.keepDriving">KEEP DRIVING</button></div>
   </div>
 </div>
 <!-- Events — Phase B (V2 hub): daily challenge (today's seeded road),
      weekly challenges and the mystery crate. All free, all earned in play. -->
-<div id="events" class="overlay dim hidden" role="dialog" aria-label="Events">
+<div id="events" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Events">
   <div class="panel">
     <div class="panel-body">
     <h2 style="text-align:center;">EVENTS</h2>
-    <div class="sub" style="text-align:center;">Fresh challenges every day — all free, all earned in play. No payments, ever.</div>
+    <div class="sub" style="text-align:center;" data-i18n="screen.eventsSub">Fresh challenges every day — all free, all earned in play. No payments, ever.</div>
     <div id="events-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-events-back">&larr; BACK TO MENU</button>
+      <button class="btn ghost" id="btn-events-back" data-i18n="common.back">&larr; BACK TO MENU</button>
     </div>
   </div>
 </div>
@@ -831,16 +835,16 @@
 <!-- Shop — Phase B (V2 hub): earn-only shop. Coins and gems earned in play
      buy paints, wheels, stickers, spins and streak-save tokens. No real
      money, no purchase UI of any kind. -->
-<div id="shop" class="overlay dim hidden" role="dialog" aria-label="Shop">
+<div id="shop" class="overlay dim hidden" role="dialog" aria-modal="true" aria-label="Shop">
   <div class="panel">
     <div class="panel-body">
-    <h2 style="text-align:center;">SHOP</h2>
-    <div class="sub" style="text-align:center;">Everything here is earned in play — coins and gems only. No real money, ever.</div>
+    <h2 style="text-align:center;" data-i18n="nav.shop">SHOP</h2>
+    <div class="sub" style="text-align:center;" data-i18n="screen.shopSub">Everything here is earned in play — coins and gems only. No real money, ever.</div>
     <div class="shop-wallets"><span class="balance"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffd34d" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b97a00" stroke-width="1.5"/><circle cx="12" cy="12" r="2" fill="#b97a00"/></svg> <span id="shop-coins">0</span></span><span class="balance gems"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 5L12 20 3.5 9z" fill="#35d0ff" stroke="#1ea8d8" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5z" fill="none" stroke="#0b1020" stroke-width="1.2" stroke-linejoin="round"/></svg> <span id="shop-gems">0</span></span></div>
     <div id="shop-list"></div>
         </div>
     <div class="row panel-foot" style="margin-top:16px;">
-      <button class="btn ghost" id="btn-shop-back">&larr; BACK TO MENU</button>
+      <button class="btn ghost" id="btn-shop-back" data-i18n="common.back">&larr; BACK TO MENU</button>
     </div>
   </div>
 </div>
@@ -875,17 +879,17 @@
      calls it if graphics die mid-session. -->
 <div id="webgl-fail" class="overlay dim hidden" role="alert" aria-label="3D graphics failed" style="z-index:60;">
   <div class="panel" style="max-width:520px;text-align:center;">
-    <h2>UH-OH — THE ROAD NEEDS 3D!</h2>
+    <h2 data-i18n="screen.webglTitle">UH-OH — THE ROAD NEEDS 3D!</h2>
     <div class="panel-body">
-      <p style="font-size:16px;line-height:1.6;">Apex Cockpit needs WebGL (3D graphics) to drive, and this browser could not start it.</p>
+      <p style="font-size:16px;line-height:1.6;" data-i18n="screen.webglBody">Apex Cockpit needs WebGL (3D graphics) to drive, and this browser could not start it.</p>
       <p id="webgl-fail-msg" style="font-size:13px;color:#aab3d0;"></p>
       <ul style="text-align:left;font-size:15px;line-height:1.9;margin:10px auto;display:inline-block;">
-        <li>Try updating your browser to the newest version.</li>
-        <li>Try another browser (Chrome, Edge, Firefox or Safari).</li>
-        <li>On a school or shared device, ask a grown-up to turn on hardware acceleration.</li>
+        <li data-i18n="screen.webgl1">Try updating your browser to the newest version.</li>
+        <li data-i18n="screen.webgl2">Try another browser (Chrome, Edge, Firefox or Safari).</li>
+        <li data-i18n="screen.webgl3">On a school or shared device, ask a grown-up to turn on hardware acceleration.</li>
       </ul>
     </div>
-    <div class="row panel-foot"><button class="btn gold" id="btn-webgl-retry" onclick="location.reload()">TRY AGAIN</button></div>
+    <div class="row panel-foot"><button class="btn gold" id="btn-webgl-retry" onclick="location.reload()" data-i18n="screen.tryAgain">TRY AGAIN</button></div>
   </div>
 </div>
 <!-- v1.7.0 Task E: iOS install help (Safari has no install prompt, so
