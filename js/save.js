@@ -106,6 +106,7 @@ export const DEFAULT_SETTINGS = {
   // boot; it stamps 1 either way, so a later manual choice is preserved.
   gfxProfileVersion: 0,
   gfxExplicit: false, // SY-015: player picked a preset by hand (device defaults must not override)
+  graphicsAuto: false, // v1.13 Step 3: AUTO preset chosen (detected level in `graphics`; manual pick clears it)
   camera: 'chase', sensitivity: 1.0,
   controls: 'wheel', reduceMotion: false, muted: false, // m9: mute is a persisted setting
   // v1.7.0 Weather Director: weather follows the map + distance driven
@@ -130,7 +131,7 @@ export const DEFAULT_SETTINGS = {
   // persisted like the rest. Nested objects (keys, gamepadMap) are always
   // deep-copied on load/reset — never share the DEFAULT_SETTINGS reference.
   resScale: 1, // render resolution multiplier (1 / 0.75 / 0.5)
-  shadows: true, bloomOn: true, particles: 'high', // 'high' | 'low' | 'off'
+  shadows: true, bloomOn: true, aoOn: true, particles: 'high', // 'high' | 'low' | 'off' (aoOn: v1.13 Step 4 AO pass, High/Ultra only)
   fpsCap: 'unlimited', // 'unlimited' | '60' | '30'
   fpsCounter: false,
   ambience: 0.8, ui: 0.8, // ambience = per-map ambient loops + birds; ui = button clicks
@@ -189,12 +190,18 @@ export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
     ? Math.floor(st.gfxProfileVersion) : 0;
   if (version >= 1) return { applied: false, reason: 'already-set' };
   st.gfxProfileVersion = 1;
-  if (!isEntryMobileDevice(device)) return { applied: false, reason: 'desktop' };
+  if (!isEntryMobileDevice(device)) {
+    // v1.13 Step 3: an untouched desktop default is AUTO too (main.js
+    // re-detects the level at boot); a manual choice is never touched.
+    if (!st.gfxExplicit && st.graphics === 'high' && st.resScale === 1) st.graphicsAuto = true;
+    return { applied: false, reason: 'desktop' };
+  }
   // SY-016: an old/imported save whose graphics differ from the shipped
   // defaults was chosen deliberately — never silently overwrite it.
   const untouched = !st.gfxExplicit && st.graphics === 'high' && st.resScale === 1
     && st.shadows !== false && st.bloomOn !== false && st.particles === 'high';
   if (!untouched) return { applied: false, reason: 'manual-preserved' };
+  st.graphicsAuto = true; // v1.13 Step 3: untouched defaults = AUTO (visible in Settings)
   st.graphics = 'low';
   st.resScale = 0.85; // v1.12: Low direct-render funds a sharper start (was 0.75)
   st.shadows = false;
@@ -250,11 +257,11 @@ function sanitizeSettings(st) {
   if (!['unlimited', '60', '30'].includes(st.fpsCap)) st.fpsCap = 'unlimited';
   if (!['kmh', 'mph'].includes(st.speedUnits)) st.speedUnits = 'kmh';
   if (!['S', 'M', 'L'].includes(st.touchSize)) st.touchSize = 'M';
-  if (![1, 0.85, 0.75, 0.5].includes(st.resScale)) st.resScale = 1;
+  if (![1.25, 1, 0.85, 0.75, 0.5].includes(st.resScale)) st.resScale = 1; // 1.25 = Ultra supersample opt-in (v1.13 Step 4)
   if (![0.9, 1, 1.1].includes(st.brightness)) st.brightness = 1;
-  for (const k of ['adaptive', 'shadows', 'bloomOn', 'fpsCounter', 'autoAccel', 'highContrast',
+  for (const k of ['adaptive', 'shadows', 'bloomOn', 'aoOn', 'fpsCounter', 'autoAccel', 'highContrast',
     'subtitles', 'laneAssist', 'speedLimit', 'headlights', 'reduceMotion', 'muted', 'colorblind',
-    'easyMode', 'tilt', 'haptics', 'breakReminder', 'musicMuted', 'pipTips', 'gfxExplicit', 'comfortCam']) st[k] = !!st[k];
+    'easyMode', 'tilt', 'haptics', 'breakReminder', 'musicMuted', 'pipTips', 'gfxExplicit', 'comfortCam', 'graphicsAuto']) st[k] = !!st[k];
   // Key bindings: strings, no duplicates (a duplicate falls back to default).
   st.keys = { ...DEFAULT_SETTINGS.keys, ...(st.keys && typeof st.keys === 'object' ? st.keys : {}) };
   const seenCodes = new Set();
