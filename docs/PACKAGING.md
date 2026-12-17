@@ -75,7 +75,7 @@ versions.
 ## Offline and update behaviour
 
 - **First visit (online):** the service worker (`sw.js`, cache
-  `apex-cockpit-v1.12.0`) precaches the game shell — HTML, CSS, JS,
+  `apex-cockpit-v1.13.0`) precaches the game shell — HTML, CSS, JS,
   Three.js, fonts, icons, map previews, car thumbnails, traffic models
   and the starter car (64 precache entries including `./`, ~5.9 MiB).
   The other four car models runtime-cache on first garage view

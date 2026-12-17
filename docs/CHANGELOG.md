@@ -1,5 +1,169 @@
 # Changelog — Apex Cockpit Kids Rebuild
 
+## v1.13.0 — 2026-12-17
+
+Waleed's 2026-12-17 brief release, fixed in his order after a
+read-only audit of shipped v1.12.0 (`docs/AUDIT_v1.13.0_PHASE1.md`;
+verdicts P1–P6, additional bugs H/M/L). Evidence, before/after numbers
+and deferred items: `docs/TEST_REPORT_v1.13.0.md`. Two standing rules
+held against the brief where they conflicted: the desert sandstorm
+stays exactly as Waleed approved it (byte-identical definition,
+verify-only — the brief's sandstorm rework item was NOT done and
+needs his explicit say-so), and the menu/icon redesign scope is the
+start screen / main menu / settings he named (garage, modes,
+missions, shop layouts and the icon set stay as approved). Saves load
+(schema v5; two new settings — `graphicsAuto`, `aoOn` — with safe
+defaults, old saves gain them via defaults); `window.__game` hooks
+kept (plus new read-only state hooks); no new dependencies, network,
+ads, accounts or tracking; fully offline; kid-safe; realistic, never
+cartoon. Headless verification only (SwiftShader) — real-phone
+FPS/heat/headache on the itel A60s remain UNVERIFIED until Waleed
+retests, as does the still-pending v1.12.0 device verdict.
+
+### 1. Notifications + cockpit camera
+- Every driving notification (event banner, toast, score popup,
+  caption, tutorial, weather tip) now stacks in one top safe-zone
+  strip below the HUD chips, never over the road centre or oncoming
+  cars (measured non-overlapping rects at 844×390 and 1366×768).
+  Weather tip card no longer half off-screen; captions moved from
+  over the car/cluster into the strip; one toast at a time.
+- High speed (≥120 km/h) shrinks the strip, defers long/deferrable
+  toasts (incl. achievements) until slowdown/results, shortens
+  popups; weather tip defers during tutorial/high speed. Modals
+  (break reminder, level-up, car unlock) never appear while driving.
+  Tutorial resumes on the next Endless drive if unfinished, SKIP
+  marks it done. Missing `rotate.back` i18n key added (EN+UR).
+- Cockpit: FOV 62 (60.17 measured on phone ultrawide) → 72 Comfort /
+  74 normal with a 70 aspect floor (70.17 measured at 844×390, all
+  5 cars); near plane 0.1 → 0.05, far 1200 → 900 in cockpit only.
+  Gentle head sway + look-into-turn (Comfort ×0.5, Reduce Motion
+  ×0). Touch-wheel fade now follows mid-drive camera switches.
+  Rear-view mirror: real 384×192 render kept on Medium+, OFF on Low
+  (was ~15 Hz on Low), per-car aim clamped to the headliner zone.
+
+### 2. Lag / performance
+- Presentation work (camera, HUD DOM, instance/contact-shadow/coin
+  sync, effects, audio) now runs once per rendered frame instead of
+  once per fixed sim step — measured 20 sim steps → 4 presents under
+  slow headless frames; at 20 fps on device that is 3× less
+  presentation work exactly when FPS is lowest. Sim still runs every
+  1/60 step (fixed timestep kept).
+- DRS/adaptive relief ~3× faster with no resolution pumping on
+  recovery; FPS<30 safety net halves ambient particles and shows one
+  small dismissible note clear of the road (EN+UR, session-once).
+- City draw-call culling (lamp blades, roof billboards); facade+neon
+  atlases released when leaving City (~31 MiB mobile Low) and rebuilt
+  on return; anisotropy 8→4 on Low; menu no longer waits for all
+  traffic GLBs (background load, still precached offline); PMREM
+  environment cached per map; HUD strings rebuilt at 5 Hz/on change;
+  per-frame allocations removed (displaySpeed, currentSurface,
+  traffic sort, replay ring, roost styles); segment-recycle
+  road-height memo (bit-identical values). Pixel-ratio caps kept
+  (Low 1.4 / Medium 1.5 / High 1.75 / Ultra 2.0), entry Low 85%
+  canvas + MSAA direct render preserved, bloom off Low / on Medium+.
+- Deferred with reasons: Draco/KTX2 (new runtime dependency),
+  pooled segment variants, city ~150-call budget, Medium-lite tier.
+
+### 3. Start screen, main menu, settings, responsiveness
+- Splash: animated APEX COCKPIT logo over the live sunset-city scene
+  with a slow fly-around (slower/narrower on Low, static on Reduce
+  Motion); TAP TO START (tap/button/Enter/Space/gamepad A) unlocks
+  audio, then menu or onboard. Real byte-weighted loading bar kept;
+  sound pill removed.
+- Menu: one large PLAY, mode carousel + ALL MODES, secondary
+  Garage/Events/Rewards/Settings, map + car cards; daily rewards,
+  Road Pass, quests and Your Stuff moved into a collapsed Rewards
+  area with summary + badge (nothing removed, IDs retained).
+  Glassmorphism (blur off on Low), one cyan accent in start/hub/
+  settings scope. Hub scroll ratio cut at every size (844×390
+  2.56→1.80, 768×1024 fits one screen).
+- Settings: AUTO / LOW / MEDIUM / HIGH / ULTRA in one row (AUTO
+  detects entry phone → Low 85%, never Ultra; manual choices
+  preserved); simple-first tabs with one ADVANCED toggle each
+  (64 rows before and after, none lost; +1 AO row in Step 4 = 65).
+- Responsive: `svh`+`dvh`, safe-area padding, `clamp()` sizing,
+  ≥44 px targets, bottom-nav labels visible at 360×640, onboard fits
+  844×390 without scroll, Urdu/RTL verified. Zero horizontal
+  overflow and zero sub-44 px visible buttons at all six brief sizes.
+
+### 4. Lighting / rendering pipeline
+- ACES/sRGB/PBR/MSAA verified present and kept. Paint/glass material
+  freeze bug fixed (audit H-C2): material class now follows the
+  effective preset on manual switch and adaptive drop/recovery.
+- Moving sun/moon through the day/night cycle (day/menu/sandstorm
+  look unchanged; storm exempt, sun returns to base exactly);
+  PMREM environment per map × time-of-day with richer reflections
+  (Medium+; Low keeps day bucket, no hitch on entry phone).
+- Own depth-based AO pass on High/Ultra only (no vendored SSAO
+  addon), MSAA kept, Settings toggle `aoOn`; contact blobs softened
+  where AO+shadows exist. Bloom/grade subtly retuned (Medium+ only).
+- Real city streetlights on Medium+ (4 pooled point lights; Low
+  keeps fake glow/pool exactly). Cloud sun-tint, stronger god-ray
+  streaks/forest shafts. Ultra differentiated: 4096 shadows on
+  desktop-class devices, stronger AO, more particles/rain/splashes,
+  optional 125% resolution supersample (never default).
+- Deferred: SSR, volumetric god rays, FogExp2 switch, HDRI file
+  (procedural PMREM instead), TAA/SMAA/FXAA (MSAA kept).
+
+### 5. Trees/vegetation + traffic models
+- Procedural leaf-card atlas (broadleaf/pine/grass/fern, alphaTest
+  cutout, one shared material) shelling canopies, street trees,
+  bushes, ferns and grass; merged per segment, LOD by drawRange +
+  detail-limit cull; wind sway shader preset-scaled, 0 under Reduce
+  Motion, exactly 0 in a sandstorm. No external assets.
+- Traffic: glossier paint/glass, alloy hub caps, side rub strip,
+  rear reflectors, merged indicators that brighten on the signalling
+  side; fair lane-change AI (signals 1.6 s, glides 3.2 s, never into
+  the reserved free lane, never in Convoy Dodge, never cuts in on
+  the player, aborts if the world changes). Player Low paint/glass
+  gloss up (still cheap Standard, no clearcoat/transmission);
+  wheel counter-suspension.
+- Checkpoint Rush copy aligned to the real timer everywhere
+  (45 s + 10 s per 500 m, EN+UR; Step 7 also fixed the stale
+  60 s/+15 s fallback text in `index.html`). All 28 literal-English
+  captions routed through i18n (1,426 keys EN+UR, missingUr []).
+- Bonus fix: `?map=forest/snow/desert` boot hang (TDZ) fixed.
+
+### 6. Rain, then fog, then sandstorm verify-only
+- Rain: instanced streak quads oriented to true drop velocity
+  (1 draw call; Low 270 / Medium 630 / High 900 / Ultra 1125),
+  wet-road roughness/env per preset, soft-rim sky-tinted puddles
+  (Low cap 14), elliptical splashes, windshield droplets cleared by
+  the wiper sector. Lightning/thunder/audio caps verified unchanged
+  (kid-safe). Rain whitelist verified (forest/city/highway only).
+- Fog: height/exponential-feel blend in the shared fog chunks
+  (endpoints preserved, fairness floor exact, zero program rebuilds
+  on weather change), sky-tinted fog colour + horizon haze, layered
+  mist patches, forest shafts glow through mist. Sandstorm blend
+  always exactly 0 = stock linear fog.
+- Roads: procedural asphalt normal map (per-preset strength,
+  flattening as the road soaks), sidewalk detail, retroreflective
+  marking lift at night/in rain (exactly 0 by day and in sandstorm).
+- Sandstorm verify-only: definition byte-identical, `js/weather.js`
+  untouched, full-storm values identical to baseline Low+High.
+
+### 7. Final tuning + release packaging
+- Full headless regression: 5 maps × 4 presets, cockpit/chase,
+  notifications active, splash/menu/settings/garage, weather/events,
+  save round-trip/migration/corrupt/future, offline reload, 120
+  sim-second long run, six-size menu+driving screenshots — zero
+  console/page errors (`docs/TEST_REPORT_v1.13.0.md`).
+- Credits/docs drift fixed: RoomEnvironment claim corrected (file
+  removed in v1.12.0, no such file ships), `CREDITS.md` refreshed
+  from v1.8.0, addon list completed, Settings credits now name
+  Three.js MIT + Fredoka/Rubik OFL, `.png` preview references
+  superseded by WebP noted. Previews/thumbs/hub-narrow re-rendered
+  from the v1.13.0 game.
+- Version 1.13.0 everywhere (package.json, main.js, sw.js,
+  index.html Settings line, README, build script; check-versions
+  guards it). Release ZIP rebuilt with precache guard; fresh-unzip
+  boot verified at v1.13.0.
+- Installable apps rebuilt from v1.13.0: Android APK (same package
+  id + same keystore, versionCode 1130, zero permissions), Windows
+  portable exe and Linux AppImage. v1.12.0 app files superseded.
+  Keystore encrypted off-machine backup (SY-063) is still owed by
+  parent/user — see KNOWN_ISSUES.
+
 ## v1.12.0 — 2026-12-16
 
 The 500-problem audit release. Waleed assigned a complete inspection

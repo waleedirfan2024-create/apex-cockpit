@@ -1,18 +1,105 @@
-# Known Issues — Apex Cockpit v1.12.0
+# Known Issues — Apex Cockpit v1.13.0
 
-**Date:** 2026-12-16 (v1.12.0 500-problem audit release; see
-`docs/TEST_REPORT_v1.12.0.md` and `docs/PROBLEM_REGISTER_v1.12.0.md`)
+**Date:** 2026-12-17 (v1.13.0 brief release; audit
+`docs/AUDIT_v1.13.0_PHASE1.md`, evidence
+`docs/TEST_REPORT_v1.13.0.md`. Earlier: v1.12.0 500-problem audit
+release 2026-12-16, 749 items, 517 fixed / 151 partial / 81 unfixed
+with reasons — sections below kept as history.)
 · Honest list: anything not run on a real device is marked
-UNVERIFIED, not claimed. Audit tally: 749 items found (15 critical /
-216 major / 469 minor / 49 polish) + 6 user-reported; **517 fixed /
-151 partial / 81 unfixed**, each partial/unfixed with a reason in the
-test report — no silent drops. This is a vanilla JS + Three.js WebGL
+UNVERIFIED, not claimed. This is a vanilla JS + Three.js WebGL
 game in a browser/WebView on an entry phone: it cannot match a native
 AAA engine. The honest target is the most realistic modern look that
 stays smooth and sharp on Low on the itel A60s, richer on PC
 High/Ultra — never a cartoon fallback. Desert sandstorm is exactly
-as Waleed approved it (byte-identical definition); menus/icons were
-not redesigned, per his instruction.
+as Waleed approved it (byte-identical definition, verify-only in
+v1.13.0); menu/icon redesign was limited to the start screen / main
+menu / settings scope he named.
+
+## UNVERIFIED in v1.13.0 (needs Waleed's phone / a real PC)
+
+1. **Headache / sharpness / lag verdict (still open from v1.12.0,
+   now with Step 1–2 changes on top).** Cockpit FOV ~70–74 with
+   gentle sway/look-into-turn, mirror off on Low, presentation once
+   per frame, faster DRS/adaptive, entry Low 85% + MSAA direct
+   render kept — all verified headlessly, but SwiftShader is not his
+   GPU: whether the headache is gone, cockpit feels comfortable,
+   notifications stay clear of the road at speed, and it runs smooth
+   on the itel A60s is UNVERIFIED. An existing save may still hold
+   75% resolution (manual choices are never overwritten) — Settings
+   → Resolution 85% if it still looks soft. If it lags, tell Seth
+   the FPS-counter reading (Settings) + map + preset.
+2. **Start/menu/settings feel on device:** splash tap-to-start +
+   audio unlock, AUTO preset detection on his exact phone, Rewards
+   badge/summary, Advanced toggles, notch/safe-area behaviour,
+   gamepad hardware — headless only, UNVERIFIED.
+3. **Lighting/weather look on device:** dusk/night sun-moon
+   transitions, Medium city lamp pools, High AO (toggle in Settings
+   is the escape hatch if a mobile GPU halos), Low forest rain
+   streaks/puddles, city fog traffic readability, cockpit wiper
+   clearing, tree wind sway, traffic lane changes — screenshots
+   checked headlessly, device look UNVERIFIED. First dusk crossing
+   on Medium+ may hitch once while the PMREM bucket builds (cached
+   after). Ultra 4096 shadows + 125% resolution are desktop-class
+   only; mobile Ultra stays 2048.
+4. **Installable apps:** APK/exe/AppImage rebuilt from v1.13.0 with
+   version parity verified headlessly (same Android package/keystore,
+   versionCode 1130, zero permissions). Install-over-update keeping
+   saves, first launch, FPS/heat, touch, sound, save export share
+   sheet + import picker on the itel, and Windows SmartScreen/GPU
+   run are UNVERIFIED. Hosted link updates when the v1.13.0 files
+   are uploaded (parent step).
+5. **Audio mix by ear** and **Urdu font rendering** on his phone
+   (no bundled font — UI-159; system Nastaliq/Naskh stack) remain
+   UNVERIFIED. Captions are now i18n-routed EN+UR (1,426 keys).
+6. **Keystore custody (SY-063, major, still open):** the Android
+   signing keystore + password exist only on the build machine
+   (chmod 600). An encrypted off-machine backup, stored separately,
+   is still owed by parent/user. Losing them means future APKs
+   cannot update the installed app and saves would be lost on
+   reinstall. Never upload the keystore anywhere public.
+7. **Carried from v1.12.0/v1.11.0:** living-world pacing/fairness on
+   device, steering-wheel feel, soft engine sound, Ultra on a real
+   PC GPU, WebP on his browser, update-toast flow to v1.13.0,
+   Android back in installed PWA.
+
+## Known partial/deferred in v1.13.0 (reasons in test report)
+
+- **Sandstorm rework NOT done (standing rule):** Waleed said the
+  desert sandstorm is perfect and must stay exactly as it is, so
+  Step 6 was verify-only for the storm (byte-identical definition,
+  fog 15/90, blend 0). Any storm change needs his explicit say-so.
+  Desert weather duty stays ~45% for the same reason.
+- City draw calls still above the ~150 budget (Low ~233 live-frame
+  in Step 7 regression; structural floor is 12 segments × merged
+  layers + traffic/player multi-mesh). Further merging deferred to
+  avoid pop-in/visual regression without device evidence (SY-075).
+- Shader programs accumulate across a long session that visits
+  every preset/map/weather (cache count, not per-frame cost);
+  first entry to a new preset/weather may compile once. Weather
+  changes themselves compile nothing (Step 6 fog blend is a value;
+  the fogNear-fraction encoding is documented in code — revisit if
+  Three is ever upgraded past vendored 0.160).
+- Deferred: Draco/Meshopt/KTX2 (new runtime dependency + WASM),
+  pooled prebuilt segment variants (full A-3), Medium-lite preset
+  tier, SSR/planar puddle reflection, volumetric god rays,
+  FogExp2/height-fog switch, HDRI file (procedural PMREM instead),
+  TAA/SMAA/FXAA, streetlights outside City (VS-174), true billboard
+  tree impostors (card-cull + solid silhouette instead), card
+  shadows (solid canopy casts), droplet refraction, lightning bolt
+  shape (gentle glow, deliberate kid-safe cap), tutorial step
+  persistence across runs (resumes from step 1), dawn retraces the
+  dusk sun path.
+- Traffic model detail gap (VS-141) narrowed by gloss/glass/hubs/
+  indicators/lane-change AI, not closed: ~2–4k-tri traffic beside
+  the 26–60k hero car. No downloaded GLB trees/traffic (procedural
+  justified on size/tri budget + licence).
+- Carried partial/unfixed from the v1.12.0 register where not
+  addressed above (WD-103 road curvature, SY-077 boot parse/minify,
+  SY-092 main.js monolith, UI-159 Urdu font, and the geometry/
+  texture/layout partials) — reasons in
+  `docs/TEST_REPORT_v1.12.0.md`; v1.13.0 audit reconciliation in
+  `docs/AUDIT_v1.13.0_PHASE1.md` §0.
+- Nothing in v1.13.0 blocks wrapping; apps are rebuilt (above).
 
 ## UNVERIFIED in v1.12.0 (needs Waleed's phone / a real PC)
 
