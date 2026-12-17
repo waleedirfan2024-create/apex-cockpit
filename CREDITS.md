@@ -1,6 +1,6 @@
 # Apex Cockpit (Three.js redesign) — Credits
 
-**Updated 2026-12-13 (v1.8.0 visual transformation — no new external assets; see below).** Tri-count note from 2026-11-28 (Phase J): tri counts below are the **measured**
+**Updated 2026-12-17 (v1.13.0 — no new external assets; all new art procedural in code/CSS, previews/thumbs/hub-narrow re-rendered from the v1.13.0 game as WebP. Earlier: v1.8.0 visual transformation, 2026-12-13 — no new external assets; see below).** Tri-count note from 2026-11-28 (Phase J): tri counts below are the **measured**
 numbers from the shipped GLB files (indexed triangles). The old table
 quoted pre-audit estimates that did not match the files (Metro Cruiser 39,401,
 Trail Titan 35,184, Solar Fang 78,857, Storm 36,047) — those were
@@ -57,9 +57,11 @@ Credit line (also shown in the in-game menu footer):
 
 **Three.js 0.160.0** (MIT), vendored locally in `vendor/` with only
 the addons the game imports (GLTFLoader, EffectComposer, RenderPass,
-UnrealBloomPass, OutputPass, BufferGeometryUtils). The RoomEnvironment
-addon was removed in Phase B — the environment map is rendered per map
-from the game's own sky.
+ShaderPass, MaskPass, Pass, UnrealBloomPass, OutputPass, CopyShader,
+LuminosityHighPassShader, OutputShader, BufferGeometryUtils). The
+RoomEnvironment addon import was removed in Phase B and the file itself
+was removed from `vendor/` in v1.12.0 — no such file ships; the
+environment map is PMREM rendered per map/time from the game's own sky.
 
 ## Everything else
 
@@ -70,4 +72,9 @@ assets at all: every new texture, sign, prop and piece of set dressing is
 procedural in code, no GLB was modified, and the map previews, garage
 thumbs and manifest screenshot were re-rendered from the game itself.
 Fonts (Fredoka + Rubik, SIL OFL 1.1) are vendored locally — see
-`ASSET_CREDITS.md` for the full record.
+`ASSET_CREDITS.md` for the full record. The v1.9.0–v1.13.0 releases
+added no external assets either: every new texture, sign, prop, tree
+card, rain/fog effect and piece of set dressing is procedural in code,
+no GLB was modified, and the map previews (1024×576 WebP), garage
+thumbs (480×270 WebP) and manifest hub screenshot (720×1280 WebP) were
+re-rendered from the game itself (most recently v1.13.0, 2026-12-17).

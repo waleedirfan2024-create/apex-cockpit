@@ -4,7 +4,7 @@
 // activate. Navigation is cache-first from the versioned cache (SY-056:
 // network-first HTML + cache-first JS could pair a new shell with old
 // scripts); updates arrive via the update toast / next launch.
-const APP_VERSION = '1.12.0'; // v1.12.0: 500-problem audit fixes + living-world features + headache/lag/notification fixes
+const APP_VERSION = '1.13.0'; // v1.13.0: cockpit/notifications, lag, splash/menu, lighting, trees/traffic, rain/fog (sandstorm untouched)
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.
@@ -24,7 +24,8 @@ const PRECACHE = [
   './vendor/three.module.min.js',
   // v1.8 Phase 7: RoomEnvironment.js dropped from precache — nothing
   // imports it (environments are PMREM from the sky shader); it was
-  // dead weight in every install. File stays in vendor/ for reference.
+  // dead weight in every install. The file itself was later removed
+  // from vendor/ entirely (v1.12.0, SY-097) — no such file ships.
   './vendor/addons/loaders/GLTFLoader.js',
   './vendor/addons/postprocessing/EffectComposer.js',
   './vendor/addons/postprocessing/MaskPass.js',

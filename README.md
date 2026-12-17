@@ -1,4 +1,4 @@
-# Apex Cockpit — v1.12.0 (Web / Three.js)
+# Apex Cockpit — v1.13.0 (Web / Three.js)
 
 A 3D endless-driving game for kids aged ~8–14: race, collect coins,
 dodge traffic, use nitro and power-ups, unlock cars and maps, and keep
@@ -6,7 +6,32 @@ coming back for daily quests. **Offline-first, zero ads, zero in-app
 purchases, zero accounts, zero tracking.** Built with Three.js 0.160.0
 (WebGL2), plain JavaScript, no build step.
 
-**v1.12.0 (2026-12-16) is the 500-problem audit release:** six parallel
+**v1.13.0 (2026-12-17) answers Waleed's 2026-12-17 brief** (audit in
+`docs/AUDIT_v1.13.0_PHASE1.md`, evidence in `docs/TEST_REPORT_v1.13.0.md`),
+fixed in his order: (1) notifications/tutorial/popups stacked in a
+top safe-zone strip that never blocks the road + a proper cockpit
+camera (driver eye, near 0.05, FOV ~70-74, interior, gentle
+sway/look-into-turn respecting Reduce Motion/Comfort Camera, rear-view
+mirror off on Low); (2) lag work (presentation once per rendered frame,
+faster DRS/adaptive relief, draw-call culling, city atlases released
+off-city, traffic loads in the background); (3) stylish start
+experience (splash fly-around, animated logo, real loading bar,
+tap-to-start unlocking audio, 3D-car menu with large PLAY, Rewards
+area, glassmorphism/one accent, simplified Settings with Advanced +
+AUTO preset) and full responsiveness; (4) lighting/rendering pipeline
+(moving sun/moon, per-map/time PMREM environment, AO on High/Ultra,
+real city streetlights on Medium+, Ultra differentiation incl. 4096
+desktop shadows + optional 125% resolution); (5) trees + traffic
+models (procedural leaf cards + wind sway, glossier traffic with
+indicators and fair lane-change AI); (6) rain then fog (instanced
+streaks, soft puddles, wiper-cleared droplets, height-blended fog,
+asphalt normal map) — the desert sandstorm is byte-identical and was
+verify-only, per Waleed's standing rule. Saves load (schema v5, two
+new settings with safe defaults), hooks kept, offline, no new
+dependencies/network/ads/tracking. Headless verification only —
+real-phone FPS/heat/headache on the itel A60s remain UNVERIFIED until
+Waleed retests.
+**v1.12.0 (2026-12-16) was the 500-problem audit release:** six parallel
 audits found 749 problems (15 critical / 216 major / 469 minor / 49
 polish) plus 6 user-reported phone issues; 517 fixed, 151 partial and
 81 unfixed with reasons in `docs/TEST_REPORT_v1.12.0.md` and
@@ -271,7 +296,7 @@ drive starts automatically when you rotate.
   the completion reward again — the reward is a first-time bonus only.
 - **PWA:** `manifest.webmanifest` (standalone, maskable icon,
   wide+narrow screenshots, Play/Garage shortcuts) + versioned service
-  worker (`sw.js`, cache `apex-cockpit-v1.12.0`, 64 precache entries,
+  worker (`sw.js`, cache `apex-cockpit-v1.13.0`, 64 precache entries,
   ~5.9 MiB; non-starter car models runtime-cache on first garage view), so it installs (Android/desktop
   prompt, iOS Add-to-Home-Screen steps) and plays fully offline;
   updates show an "Update ready — RELOAD" toast instead of forcing a
@@ -451,10 +476,10 @@ setTutorialDone.
 - `index.html` — page, menu/garage/upgrades/HUD/touch UI, import map,
   PWA manifest links + service-worker registration
 - `main.js` — the game (world, cars, garage, traffic, coins, UI, audio;
-  ~19,074 lines — the render/gameplay/audio split is a documented
+  ~20,620 lines — the render/gameplay/audio split is a documented
   follow-on, see `docs/architecture.md`)
 - `manifest.webmanifest` + `sw.js` — PWA manifest + versioned service
-  worker (cache `apex-cockpit-v1.12.0`)
+  worker (cache `apex-cockpit-v1.13.0`)
 - `css/tokens.css` + `css/main.css` — design tokens + stylesheet
 - `js/weather.js` — Weather Director (per-map whitelist, distance
   schedule, warning/ramp phases) · `js/hills.js` — seeded hill fields
@@ -476,15 +501,16 @@ setTutorialDone.
 - `assets/cars/` — five Vinish GLBs + thumbnails ·
   `assets/traffic/` — Kenney GLB cars + colour map ·
   `assets/previews/` — five rendered map previews (re-rendered for
-  v1.12.0; also the manifest wide screenshots) ·
-  `assets/screenshots/hub-narrow.webp` (re-rendered v1.12.0) — manifest narrow screenshot
+  v1.13.0; also the manifest wide screenshots) ·
+  `assets/screenshots/hub-narrow.webp` (re-rendered v1.13.0) — manifest narrow screenshot
   (install-dialog art only, deliberately not precached)
-- `scripts/build-release-v2.sh` — builds the clean v1.12.0 release ZIP,
+- `scripts/build-release-v2.sh` — builds the clean v1.13.0 release ZIP,
   excluding planning docs, tests and audit screenshots;
   `scripts/check-versions.mjs` guards version parity in `npm test`
 - `tests/` — browser regression harness (see Tests above)
-- `docs/` — `CHANGELOG.md` (v1.12.0 entry at top), `KNOWN_ISSUES.md`,
+- `docs/` — `CHANGELOG.md` (v1.13.0 entry at top), `KNOWN_ISSUES.md`,
   `PACKAGING.md` (install/offline/wrapping),
+  `AUDIT_v1.13.0_PHASE1.md`, `TEST_REPORT_v1.13.0.md`,
   `PROBLEM_REGISTER_v1.12.0.md`, `TEST_REPORT_v1.12.0.md` (and the
   historical v1.11.0/v1.10.0/v1.9.x/v1.8.0/v1.7.0 reports)
   (acceptance checklist + evidence), final verification report

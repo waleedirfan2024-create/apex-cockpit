@@ -1,8 +1,8 @@
 {
   "name": "apex-cockpit",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "private": true,
-  "description": "Apex Cockpit v1.12.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
+  "description": "Apex Cockpit v1.13.0 \u2014 kids' 3D endless driving game, Three.js, offline-first PWA, no build step.",
   "scripts": {
     "lint": "eslint -c .eslintrc.json --max-warnings 0 main.js sw.js js/*.js data/*.js",
     "syntax": "for f in main.js sw.js js/*.js data/*.js; do node --check \"$f\" || exit 1; done",

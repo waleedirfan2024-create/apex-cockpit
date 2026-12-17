@@ -17,7 +17,7 @@ import { save, persistSave, DEFAULT_SETTINGS, getSaveRecovered, takeMigrationUnl
 import * as KIDS from './js/kids.js';
 import { roadPassReward, ROAD_PASS_TIERS, LEVEL_REWARDS, SEASON } from './data/progression.js';
 import { spinOddsText } from './data/spin.js';
-import { $, show, popup, showToast, launchConfetti, clearPopups, clearToasts, toastState } from './js/ui.js';
+import { $, show, popup, showToast, setToastPolicy, launchConfetti, clearPopups, clearToasts, toastState } from './js/ui.js';
 import { ICON_CAMERA, ICON_EYE, ICON_SOUND_ON, ICON_SOUND_OFF, ICON_GIFT, ICON_PIN, ICON_CLOCK, ICON_SHIELD, ICON_MAGNET, ICON_COINS, ICON_GHOST, ICON_TROPHY, ICON_LOCK, ICON_PAINT, ICON_STAR, ICON_WARN, ICON_COIN, ICON_GEM, ICON_FLAG, ICON_WEATHER, ICON_HILL, PIP_SVG, avatarSvg } from './js/icons.js';
 import { t, t as tr, tOr, setLanguage, getLanguage, applyI18n, i18nCoverage } from './js/i18n.js';
 import { initMusic } from './js/music.js';
@@ -29,9 +29,9 @@ import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from
 
 // Single source of truth for the displayed build version (Settings line).
 // refreshSettings() used to overwrite it with a stale literal (fixed
-// v1.11.0). Bumped to 1.12.0 in release Phase 6 (with package.json /
+// v1.11.0). Bumped to 1.13.0 in Step 7 release (with package.json /
 // sw.js APP_VERSION / index.html; scripts/check-versions.mjs guards it).
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 // SY-006: escape save-derived strings before innerHTML (names are also
 // sanitised on load in js/save.js — defence in depth).
 const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,8 +101,14 @@ function viewportSize() {
   return { w: Math.max(1, Math.round((vv && vv.width) || innerWidth)),
            h: Math.max(1, Math.round((vv && vv.height) || innerHeight)) };
 }
-function anisotropyCap() { return 8; } // v1.12 VS-008: 8x everywhere (road/facade glancing angles; cheap on tile GPUs)
+function anisotropyCap() {
+  // v1.13 Step 2 (A-10): 4x on chosen Low — 8x on the 2048 facade atlas +
+  // road is measurable fill cost on Mali-class tile GPUs; 4x keeps the
+  // glancing-angle sharpness Waleed needs (no blur regression at 85%).
+  return save.settings.graphics === 'low' ? 4 : 8;
+}
 let difficultyPatchAdd = 0; // v1.9.0 stage patch-chance bonus (synced per frame; declared early: segment populate runs before the world section)
+let missionOffroad = false; // v1.13 Step 5: GP-094 offroad-mission patch boost, early-declared like difficultyPatchAdd — populate* runs at boot (before G exists) when ?map=forest/snow/desert, and reading G there was a TDZ crash that hung the loading screen
 
 let currentMap = mapById(MAP_PARAM || 'city'); // boot map; save.selectedMap applied after save loads
 // Audit m22: SINGLE source of truth for grip (see MAPS comment above).
@@ -157,6 +163,17 @@ let hillAmpScale = 1;  // __game.setHillAmplitude test hook (city stays 0)
 function roadHeightAtS(s) { return hillField.heightAt(s) * hillAmpScale; }
 function roadSlopeAtS(s) { return hillField.slopeAt(s) * hillAmpScale; }
 function roadHeightAtZ(z) { return roadHeightAtS(hillDist - z); } // screen z -> height
+// v1.13 Step 2 (A-3): exact-value memo for segment-recycle geometry
+// baking — merged prop vertices repeat the same z many times (box
+// corners, terrain rows), and heightAt is several trig calls. Keyed by
+// z + hillDist stamp, so values are bit-identical to roadHeightAtZ.
+let _rhCacheZ = NaN, _rhCacheHill = NaN, _rhCacheVal = 0;
+function roadHeightAtZCached(z) {
+  if (z === _rhCacheZ && hillDist === _rhCacheHill) return _rhCacheVal;
+  _rhCacheZ = z; _rhCacheHill = hillDist;
+  _rhCacheVal = roadHeightAtZ(z);
+  return _rhCacheVal;
+}
 function roadSlopeAtZ(z) { return roadSlopeAtS(hillDist - z); }
 function segS(seg) { return hillDist - seg.position.z; } // s at segment centre
 const app = document.getElementById('app');
@@ -196,21 +213,127 @@ app.appendChild(renderer.domElement);
 // PMREM generator for the per-map sky environment (built by buildEnvironment()
 // once the sky shader + glow texture exist, and rebuilt on every map switch).
 const pmrem = new THREE.PMREMGenerator(renderer);
-let envRT = null;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(currentMap.fog.color, currentMap.fog.near, currentMap.fog.far);
+// v1.13 Step 6: height/exponential-feel fog blend (VS-179). Switching
+// to FogExp2 would rebuild every fogged shader program on each weather
+// change and fog the midground far earlier (fairness); instead the
+// shared fog chunks gain a curve+height term whose strength rides in
+// fogNear's fractional part (near is quantised to whole metres in
+// applyWeatherVisuals, then +blend*0.01). Blend 0 — clear weather and
+// ALWAYS a sandstorm — is exactly the stock linear fog with the exact
+// authored near/far/colour, so the storm look is byte-preserved.
+// Endpoints are preserved too (0 at near, 1 at far): the speed-aware
+// fairness floor and segment culling keep their exact meaning, the
+// midground just hazes a little earlier and low ground pools thicker
+// than landmark tops. Same program variants, compiled once at boot.
+let fogBlend = 0, fogBlendTarget = 0, skyHazeBase = 0.32;
+THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n\tvarying float vFogDepth;\n\tvarying float vFogWorldY;\n#endif';
+THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n\tvFogDepth = - mvPosition.z;\n\tvFogWorldY = cameraPosition.y + viewMatrix[0].y * mvPosition.x + viewMatrix[1].y * mvPosition.y + viewMatrix[2].y * mvPosition.z;\n#endif';
+THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n\tuniform vec3 fogColor;\n\tvarying float vFogDepth;\n\tvarying float vFogWorldY;\n\t#ifdef FOG_EXP2\n\t\tuniform float fogDensity;\n\t#else\n\t\tuniform float fogNear;\n\t\tuniform float fogFar;\n\t#endif\n#endif';
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+\t#ifdef FOG_EXP2
+\t\tfloat fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+\t#else
+\t\tfloat apexFogNear = floor( fogNear );
+\t\tfloat apexFogBlend = clamp( ( fogNear - apexFogNear ) * 100.0, 0.0, 1.0 );
+\t\tfloat apexFogLin = smoothstep( apexFogNear, fogFar, vFogDepth );
+\t\tfloat apexFogExp = 1.0 - pow( 1.0 - apexFogLin, 1.35 );
+\t\tfloat apexFogHeight = exp( - max( vFogWorldY - ( cameraPosition.y - 2.2 ), 0.0 ) / 7.0 );
+\t\tfloat fogFactor = clamp( mix( apexFogLin, apexFogExp, apexFogBlend ) * ( 1.0 + 0.16 * apexFogBlend * apexFogHeight * apexFogLin ), 0.0, 1.0 );
+\t#endif
+\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif`;
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 1200);
 camera.position.set(0, 3.1, 7.4);
 let garageCamera = null; // created in the garage section below
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// v1.13 Step 4: cheap depth-based AO (no SSAO/GTAO addon is vendored, and
+// adding one would be a new runtime dependency — this is ~40 lines of our
+// own shader, High/Ultra only, toggleable in Settings). It reads the
+// composer depth texture (attached only while AO is on, see applyGraphics),
+// reconstructs view position + a depth-derivative normal, and darkens
+// creases/under-car/under-building contact areas in linear HDR before
+// bloom. 8 taps, radius ~0.9 m, strength capped so it can never crush the
+// road or hide traffic (kid-safe readability). Sky/far depth is excluded.
+const aoPass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null },
+    cameraNear: { value: 0.1 }, cameraFar: { value: 1200 },
+    projInv: { value: new THREE.Matrix4() },
+    resolution: { value: new THREE.Vector2(innerWidth, innerHeight) },
+    strength: { value: 0.55 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth;
+    uniform float cameraNear; uniform float cameraFar; uniform mat4 projInv;
+    uniform vec2 resolution; uniform float strength; varying vec2 vUv;
+    float viewZ(float d){ return (cameraNear * cameraFar) / ((cameraFar - cameraNear) * d - cameraFar); }
+    vec3 viewPos(vec2 uv){
+      float d = texture2D(tDepth, uv).x;
+      vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+      vec4 v = projInv * clip;
+      return v.xyz / v.w;
+    }
+    void main(){
+      vec4 col = texture2D(tDiffuse, vUv);
+      float d0 = texture2D(tDepth, vUv).x;
+      if (d0 >= 0.9999) { gl_FragColor = col; return; } // sky / far plane
+      vec3 P = viewPos(vUv);
+      float dist = -P.z;
+      if (dist > 140.0) { gl_FragColor = col; return; } // fog owns the far field
+      vec2 px = 1.0 / resolution;
+      vec3 Px = viewPos(vUv + vec2(px.x * 2.0, 0.0));
+      vec3 Py = viewPos(vUv + vec2(0.0, px.y * 2.0));
+      vec3 N = normalize(cross(Px - P, Py - P));
+      if (N.z < 0.0) N = -N;
+      // screen-space radius for ~0.9 m at this depth (clamped, subtle)
+      float radius = clamp(0.9 / max(dist, 1.0), 0.004, 0.045);
+      float occ = 0.0;
+      // 8 fixed taps on two rings; rotated by a hash so no banding grid
+      float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;
+      for (int i = 0; i < 8; i++) {
+        float a = ang + float(i) * 0.785398;
+        float r = radius * (i < 4 ? 0.45 : 1.0);
+        vec2 suv = vUv + vec2(cos(a), sin(a) * resolution.x / resolution.y) * r;
+        float sd = texture2D(tDepth, suv).x;
+        if (sd >= 0.9999) continue;
+        vec3 S = viewPos(suv);
+        vec3 dv = S - P;
+        float dl = length(dv);
+        if (dl < 0.02 || dl > 2.2) continue;
+        float facing = max(dot(N, dv / dl), 0.0);
+        float range = 1.0 - smoothstep(0.4, 2.2, dl);
+        occ += facing * range;
+      }
+      float ao = clamp(1.0 - (occ / 8.0) * strength * 1.6, 0.62, 1.0);
+      // fade AO out with distance so distant scenery never darkens oddly
+      ao = mix(ao, 1.0, smoothstep(60.0, 140.0, dist));
+      gl_FragColor = vec4(col.rgb * ao, col.a);
+    }`,
+});
+aoPass.enabled = false; // applyGraphics gates it (High/Ultra + aoOn)
+// The depth texture lives on whichever composer buffer RenderPass just
+// wrote (buffer parity flips with enabled passes), so bind it per frame.
+const _aoRender = aoPass.render.bind(aoPass);
+aoPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+  aoPass.uniforms.tDepth.value = readBuffer.depthTexture || null;
+  aoPass.uniforms.cameraNear.value = camera.near;
+  aoPass.uniforms.cameraFar.value = camera.far;
+  aoPass.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
+  aoPass.uniforms.resolution.value.set(readBuffer.width, readBuffer.height);
+  _aoRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+};
+composer.addPass(aoPass);
 // v1.8 Phase 1 bloom retune: threshold 0.95 -> 1.0 and a tighter radius so
 // only genuinely HDR sources (neon, bulbs, taillights, sun disc) bloom —
 // sky/glow sprites no longer blow out into white orbs. Strength per preset
 // is set in applyGraphics().
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.35, 1.0); // v1.11: HDR-only bloom (neon/LED/sun disc), no sky/neon blow-out
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.28, 0.3, 1.0); // v1.11 HDR-only bloom; v1.13 Step 4 slightly tighter/softer (headache: no neon blow-out)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // v1.8 Phase 1 colour grade (display-referred, after OutputPass tonemap +
@@ -247,11 +370,11 @@ const gradePass = new ShaderPass({
 });
 composer.addPass(gradePass);
 const GRADE = { // per-map grade identity; v1.11 pulled back from v1.10 neon saturation toward tasteful realism
-  city:    { sat: 1.08, con: 1.05, vig: 0.3,  tint: [1.02, 0.98, 1.01] },
-  desert:  { sat: 1.09, con: 1.04, vig: 0.2,  tint: [1.03, 1.00, 0.95] },
-  snow:    { sat: 1.05, con: 1.05, vig: 0.18, tint: [0.97, 1.00, 1.04] },
-  forest:  { sat: 1.1,  con: 1.05, vig: 0.24, tint: [0.98, 1.02, 0.97] },
-  highway: { sat: 1.09, con: 1.04, vig: 0.19, tint: [1.00, 1.01, 0.98] },
+  city:    { sat: 1.06, con: 1.05, vig: 0.26, tint: [1.02, 0.98, 1.01] }, // v1.13 Step 4: a touch calmer (headache rule)
+  desert:  { sat: 1.07, con: 1.04, vig: 0.18, tint: [1.03, 1.00, 0.95] },
+  snow:    { sat: 1.04, con: 1.05, vig: 0.16, tint: [0.97, 1.00, 1.04] },
+  forest:  { sat: 1.08, con: 1.05, vig: 0.21, tint: [0.98, 1.02, 0.97] },
+  highway: { sat: 1.07, con: 1.04, vig: 0.17, tint: [1.00, 1.01, 0.98] },
 };
 // v1.11 Low realism floor: Low has no grade pass, so the grade's lift is
 // baked into exposure/sun/hemi per map instead (applied in
@@ -291,7 +414,32 @@ function applyEnvScale(k) {
 // down-road. The larger texel also softens edges naturally (PCFSoft).
 // Plus a shadowless fill light from the opposite side so no face ever
 // goes pitch-black; fill intensity is per map (data/maps.js `fill`).
-const SUN_DIR = new THREE.Vector3(...currentMap.sun.dir).normalize();
+// v1.13 Step 4 (VS-012 moving sun): SUN_BASE is the map's authored day
+// direction (identity at tod=1 — day look, menu and sandstorm unchanged).
+// SUN_DIR is the live direction: it sinks + swings west as night falls
+// (updateSun in applyWeatherVisuals), so the sky disc/halo, glow sprite,
+// contact-blob offset and PMREM buckets all follow. LIGHT_DIR is what the
+// directional light actually uses — it hands over to MOON_DIR at night so
+// shadows never come from a sun below the horizon.
+const SUN_BASE = new THREE.Vector3(...currentMap.sun.dir).normalize();
+const SUN_DIR = SUN_BASE.clone();
+const LIGHT_DIR = SUN_BASE.clone();
+const MOON_DIR = new THREE.Vector3(0.45, 0.62, -0.64).normalize();
+function sunDirAt(base, nightF, out) {
+  // Elevation sinks below the horizon, azimuth swings ~52 deg west.
+  const el0 = Math.asin(THREE.MathUtils.clamp(base.y, -1, 1));
+  const az0 = Math.atan2(base.x, base.z);
+  const el = el0 - nightF * (el0 + 0.16);
+  const az = az0 + nightF * 0.9;
+  const ce = Math.cos(el);
+  return out.set(Math.sin(az) * ce, Math.sin(el), Math.cos(az) * ce).normalize();
+}
+function moonDirAt(nightF, out) {
+  // Moon rises as the sun sets (fixed azimuth opposite-ish, as before).
+  return out.set(0.45, -0.08 + nightF * 0.72, -0.64).normalize();
+}
+let sunNightF = 0; // 0 day .. 1 full night (lightingState hook)
+let shadowNormalBase = 0.05; // per-preset, set in applyGraphics
 const sun = new THREE.DirectionalLight(currentMap.sun.color, currentMap.sun.intensity);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -1190,6 +1338,23 @@ function ensureFacadeAtlas() {
 // v1.8 Phase 7: rebuild the atlas at the chosen preset's scale after a
 // MANUAL preset change (called from applyGraphics; adaptive drops keep
 // the chosen scale, so this no-ops for them).
+// v1.13 Step 2 (A-4): release the city atlases when leaving the city
+// (~28 MiB facade + ~3 MiB neon on mobile Low, ~111 MiB desktop High).
+// populateCity re-ensures + rebinds materials on return; the rebuild
+// hitch lands inside the map-switch loading overlay, never mid-drive.
+function releaseCityAtlases() {
+  if (FACADE_ATLAS.mat) {
+    if (FACADE_ATLAS.mat.map) FACADE_ATLAS.mat.map.dispose();
+    if (FACADE_ATLAS.mat.emissiveMap) FACADE_ATLAS.mat.emissiveMap.dispose();
+    FACADE_ATLAS.mat.dispose();
+  }
+  FACADE_ATLAS.tex = null; FACADE_ATLAS.mat = null;
+  if (NEON_ATLAS.mat) { // defined below; release only runs after boot (setMap)
+    if (NEON_ATLAS.mat.map) NEON_ATLAS.mat.map.dispose();
+    NEON_ATLAS.mat.dispose();
+    NEON_ATLAS.tex = null; NEON_ATLAS.mat = null;
+  }
+}
 function rebuildFacadeAtlasIfNeeded() {
   if (!FACADE_ATLAS.tex || FACADE_ATLAS.scale === facadeAtlasScale()) return;
   const old = FACADE_ATLAS.mat;
@@ -1369,6 +1534,7 @@ const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: {
     sunDir: { value: SUN_DIR },
+    moonDir: { value: MOON_DIR }, // v1.13 Step 4: moon rises with the night
     top: { value: new THREE.Color(currentMap.sky.top) },
     mid: { value: new THREE.Color(currentMap.sky.mid) },
     hor: { value: new THREE.Color(currentMap.sky.hor) },
@@ -1385,7 +1551,7 @@ const skyMat = new THREE.ShaderMaterial({
   },
   vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    varying vec3 vDir; uniform vec3 sunDir; uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 glow; uniform float sunDisc; uniform float fx; uniform float haze; uniform vec3 band; uniform float bandAmt; uniform float night;
+    varying vec3 vDir; uniform vec3 sunDir; uniform vec3 moonDir; uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 glow; uniform float sunDisc; uniform float fx; uniform float haze; uniform vec3 band; uniform float bandAmt; uniform float night;
     void main(){
       vec3 d = normalize(vDir);
       float h = clamp(d.y, -0.05, 1.0);
@@ -1425,7 +1591,7 @@ const skyMat = new THREE.ShaderMaterial({
       col += glow * (pow(s, 6.0) * 0.08 + pow(s, 90.0) * horizonBand * 0.34) * sunDisc * fx; // v1.11 subtler streak
       col += vec3(1.0, 0.9, 0.65) * smoothstep(0.9995, 0.9998, s) * 2.6 * sunDisc;
       // v1.12 VS-173 moon: fixed opposite-sky disc + halo, night only
-      float md = max(dot(d, normalize(vec3(0.45, 0.62, -0.64))), 0.0);
+      float md = max(dot(d, moonDir), 0.0); // v1.13 Step 4: live moon direction
       col += vec3(0.82, 0.88, 1.0) * (smoothstep(0.9993, 0.9997, md) * 1.15 + pow(md, 180.0) * 0.16) * night;
       // Task F: hash dither so the smooth gradient does not band on
       // 8-bit phone panels (v1.12: 1.6 LSB, VS-015).
@@ -1536,12 +1702,13 @@ const cloudMat = new THREE.ShaderMaterial({
   // darker at its base and brighter at its sunlit top instead of one
   // flat tint. Drift advances in applyWeatherVisuals (weather-aware:
   // frozen in a sandstorm, still under Reduce Motion).
-  uniforms: { map: { value: cloudTex }, color: { value: new THREE.Color(0xf2b8c4) }, opacity: { value: 1 }, uDrift: { value: 0 } },
+  uniforms: { map: { value: cloudTex }, color: { value: new THREE.Color(0xf2b8c4) }, opacity: { value: 1 }, uDrift: { value: 0 }, sunWarm: { value: 0 }, sunTint: { value: new THREE.Color(0xffb070) } }, // v1.13 Step 4: dusk-warm cloud tops
   vertexShader: 'attribute float aAlpha; attribute float aSeed; varying vec2 vUv; varying float vA; varying float vSeed; void main(){ vUv = uv; vA = aAlpha; vSeed = aSeed; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float opacity; uniform float uDrift; varying vec2 vUv; varying float vA; varying float vSeed;
+  fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float opacity; uniform float uDrift; uniform float sunWarm; uniform vec3 sunTint; varying vec2 vUv; varying float vA; varying float vSeed;
     void main(){ float flip = step(0.5, fract(vSeed * 7.31)); vec2 cuv = vec2(mix(vUv.x, 1.0 - vUv.x, flip), vUv.y);
     vec4 t = texture2D(map, vec2(fract(cuv.x * (0.82 + fract(vSeed * 3.7) * 0.36) + uDrift + vSeed), cuv.y));
     vec3 col = color * mix(0.8, 1.07, vUv.y);
+    col = mix(col, sunTint, sunWarm * (0.25 + 0.75 * vUv.y)); // v1.13 Step 4: sunset catches cloud tops first
     gl_FragColor = vec4(col, t.a * vA * opacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1592,44 +1759,79 @@ scene.add(sunGlow);
 // glass and chrome reflect the actual scene (pink sunset in the city, cold
 // blue on snow, harsh bright sky in the desert). Rebuilt on map switch only.
 // Audit m23: the assets buildEnvironment() creates per map switch are kept
-// here so the NEXT rebuild can dispose them. Only envRT was disposed before;
+// here so the NEXT rebuild can dispose them (env RTs themselves are
+// kept in the bounded per-map cache, v1.13 Step 2).
 // the cloned sky shader material, sky sphere, ground disc + material and
 // sun-disc sprite material were dropped without disposal on every switch.
 // (glowTex is shared — never disposed.)
 let _envAssets = [];
 let _envRingAssets = []; // v1.8: horizon-ring geo/mats, disposed with the rest
-function buildEnvironment(map) {
+// v1.13 Step 2: per-map PMREM cache (bounded: 5 maps). Step 4 extends the
+// key to map x time bucket (day/dusk/night, <=15 RTs): reflections now
+// follow the moving sun/moon and the darkening sky instead of daytime IBL
+// washing the night (VS-013). Buckets build lazily once, then cache hits
+// are free; Low always uses the day bucket (no PMREM hitch on the entry
+// phone — envScale still dims it at night, as before). No HDRI file: the
+// procedural env keeps offline weight at zero and matches each map's sky.
+const _envCache = new Map(); // 'mapId:bucket' -> render target (never disposed)
+let envBucket = 'day';
+const ENV_BUCKET_NIGHT = { day: 0, dusk: 0.55, night: 1 };
+function buildEnvironment(map, bucket = 'day') {
+  const key = map.id + ':' + bucket;
+  const cached = _envCache.get(key);
+  if (cached) { scene.environment = cached.texture; envBucket = bucket; return; }
   for (const a of _envAssets) a.dispose();
   for (const a of _envRingAssets) a.dispose();
   _envAssets = []; _envRingAssets = [];
+  const nightF = ENV_BUCKET_NIGHT[bucket] ?? 0;
+  const base = new THREE.Vector3(...map.sun.dir).normalize();
+  const sunDir = sunDirAt(base, nightF, new THREE.Vector3());
+  const moonDir = moonDirAt(nightF, new THREE.Vector3());
   const envScene = new THREE.Scene();
   const skyMatClone = skyMat.clone();
   const skyGeo = new THREE.SphereGeometry(100, 32, 16);
   const sky = new THREE.Mesh(skyGeo, skyMatClone);
-  sky.material.uniforms.top.value.set(map.sky.top);
-  sky.material.uniforms.mid.value.set(map.sky.mid);
-  sky.material.uniforms.hor.value.set(map.sky.hor);
-  sky.material.uniforms.glow.value.set(map.sky.glow);
-  sky.material.uniforms.sunDir.value.copy(SUN_DIR);
+  const nightTint = new THREE.Color(0x10182e);
+  const skyCol = hex => new THREE.Color(hex).lerp(nightTint, nightF * 0.82);
+  sky.material.uniforms.top.value.copy(skyCol(map.sky.top));
+  sky.material.uniforms.mid.value.copy(skyCol(map.sky.mid));
+  sky.material.uniforms.hor.value.copy(skyCol(map.sky.hor));
+  sky.material.uniforms.glow.value.copy(skyCol(map.sky.glow));
+  sky.material.uniforms.sunDir.value.copy(sunDir);
+  sky.material.uniforms.moonDir.value.copy(moonDir);
+  sky.material.uniforms.night.value = nightF;
   envScene.add(sky);
   const groundGeo = new THREE.CircleGeometry(400, 32);
-  const groundMat = new THREE.MeshBasicMaterial({ color: map.ground });
+  const groundMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(map.ground).multiplyScalar(1 - nightF * 0.72) });
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.y = -2;
   envScene.add(ground);
+  // v1.13 Step 4: road strip under the car so paint/glass pick up the dark
+  // asphalt band + its sheen, not just ground colour.
+  const roadGeo = new THREE.PlaneGeometry(26, 240);
+  const roadMatEnv = new THREE.MeshBasicMaterial({ color: new THREE.Color(map.id === 'snow' ? 0x4a5566 : 0x23262e).multiplyScalar(1 - nightF * 0.5) });
+  const roadStrip = new THREE.Mesh(roadGeo, roadMatEnv);
+  roadStrip.rotation.x = -Math.PI / 2; roadStrip.position.y = -1.9;
+  envScene.add(roadStrip);
   const sunDiscMat = new THREE.SpriteMaterial({
-    map: glowTex, color: map.sun.color, transparent: true, opacity: 0.65, depthWrite: false }); // v1.11 less sun blow-out in paint/glass reflections
+    map: glowTex, color: map.sun.color, transparent: true, opacity: 0.65 * (1 - nightF * 0.88), depthWrite: false }); // v1.11 less sun blow-out in paint/glass reflections
   const sunDisc = new THREE.Sprite(sunDiscMat);
-  sunDisc.position.copy(SUN_DIR).multiplyScalar(90);
+  sunDisc.position.copy(sunDir).multiplyScalar(90);
   sunDisc.scale.set(34, 34, 1); // v1.11: tighter sun reflection, less white blow-out on paint/glass
   envScene.add(sunDisc);
+  const moonDiscMat = new THREE.SpriteMaterial({
+    map: glowTex, color: 0xcfe0ff, transparent: true, opacity: nightF * 0.5, depthWrite: false });
+  const moonDisc = new THREE.Sprite(moonDiscMat);
+  moonDisc.position.copy(moonDir).multiplyScalar(90);
+  moonDisc.scale.set(18, 18, 1);
+  envScene.add(moonDisc);
   // v1.8 Phase 1: horizon reflection ring — eight soft vertical quads
   // alternating the map's horizon/glow colours, so paint, glass and chrome
   // pick up varied horizon reflections (city neon wash, desert glare)
   // instead of one flat gradient. Env-scene only: zero per-frame cost.
   const ringGeo = new THREE.PlaneGeometry(46, 15);
   const ringMats = [map.sky.hor, map.sky.glow].map(c => new THREE.MeshBasicMaterial({
-    map: glowTex, color: c, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide })); // v1.11 horizon ring is a hint, not a neon wash
+    map: glowTex, color: skyCol(c), transparent: true, opacity: 0.38 * (1 - nightF * 0.55), depthWrite: false, side: THREE.DoubleSide })); // v1.11 horizon ring is a hint, not a neon wash
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const quad = new THREE.Mesh(ringGeo, ringMats[i % 2]);
@@ -1637,15 +1839,48 @@ function buildEnvironment(map) {
     quad.lookAt(0, 5, 0);
     envScene.add(quad);
   }
-  _envRingAssets = [ringGeo, ...ringMats];
+  // v1.13 Step 4: horizon silhouette ring — seeded boxes (city towers,
+  // mesas, tree line, peaks) so reflections have structure to catch
+  // instead of a flat gradient. Env-scene only, built once per bucket.
+  const silGeo = new THREE.BoxGeometry(1, 1, 1);
+  const silColA = new THREE.Color(map.ground).lerp(new THREE.Color(map.sky.hor), 0.3).multiplyScalar(0.55 - nightF * 0.3);
+  const silColB = new THREE.Color(map.sky.mid).multiplyScalar(0.42 - nightF * 0.22);
+  const silMats = [new THREE.MeshBasicMaterial({ color: silColA }), new THREE.MeshBasicMaterial({ color: silColB })];
+  const R = srand(hashStr('env:' + map.id));
+  const tall = map.id === 'city' ? 1 : map.id === 'snow' ? 0.7 : 0.45;
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * Math.PI * 2 + R() * 0.12;
+    const h = (7 + R() * 26) * tall + 3;
+    const box = new THREE.Mesh(silGeo, silMats[i % 2]);
+    box.scale.set(9 + R() * 13, h, 9 + R() * 10);
+    box.position.set(Math.sin(a) * 86, h / 2 - 2, Math.cos(a) * 86);
+    box.rotation.y = a;
+    envScene.add(box);
+  }
+  _envRingAssets = [ringGeo, ...ringMats, silGeo, ...silMats];
   const rt = pmrem.fromScene(envScene, 0.04);
-  if (envRT) envRT.dispose();
-  envRT = rt;
+  _envCache.set(key, rt);
   scene.environment = rt.texture;
-  _envAssets = [skyMatClone, skyGeo, groundGeo, groundMat, sunDiscMat];
+  envBucket = bucket;
+  _envAssets = [skyMatClone, skyGeo, groundGeo, groundMat, roadGeo, roadMatEnv, sunDiscMat, moonDiscMat];
   // The garage picks the same texture up at its own creation (below) and
   // again in setMap(); it cannot be touched here — garageScene is declared
   // later in this module and is still in its temporal dead zone at boot.
+}
+// v1.13 Step 4: pick the env bucket for the current time of day (with
+// hysteresis so dawn/dusk never flip-flop). Low + sandstorm always use
+// the day bucket: Low keeps its exact pre-Step-4 env (envScale dims it),
+// and the sandstorm look is exempt/untouched by construction.
+function updateEnvBucket(storm) {
+  let want = 'day';
+  if (!storm && effectiveQuality() !== 'low') {
+    if (todCurrent > 0.84) want = 'day';
+    else if (todCurrent < 0.5) want = 'night';
+    else if (envBucket === 'day' && todCurrent > 0.78) want = 'day';
+    else if (envBucket === 'night' && todCurrent < 0.58) want = 'night';
+    else want = 'dusk';
+  }
+  if (want !== envBucket) buildEnvironment(currentMap, want);
 }
 buildEnvironment(currentMap);
 
@@ -2036,7 +2271,7 @@ function displaceTerrain(mesh, segZ, amp) {
     city: [[1, 1, 1], [1, 1, 1]],
   }[currentMap.id] || [[1, 1, 1], [1, 1, 1]];
   for (let i = 0; i < pos.count; i++) {
-    const rel = amp > 0 ? Math.max(0, Math.min(1, (pos.getY(i) + 0.06 - roadHeightAtZ(segZ + pos.getZ(i))) / amp)) : 1;
+    const rel = amp > 0 ? Math.max(0, Math.min(1, (pos.getY(i) + 0.06 - roadHeightAtZCached(segZ + pos.getZ(i))) / amp)) : 1;
     // v1.11 baked AO: deeper valley/slope shading (the Low shadow-map
     // substitute) + a contact strip where terrain meets the shoulder.
     const edge = 0.87 + 0.13 * Math.max(0, Math.min(1, (Math.abs(pos.getX(i)) - 10) / 6));
@@ -2142,6 +2377,173 @@ function sphAt(r, x, y, z, hex, sx = 1, sy = 1, sz = 1) { const g = new THREE.Sp
 // its identity on every preset. Read at populate/recycle time.
 function vegDetail() { const q = save.settings.graphics; return q === 'low' ? 0 : q === 'medium' ? 1 : q === 'ultra' ? 3 : 2; } // v1.12 RT-056 Ultra denser than High
 function scatterCount(n) { return Math.max(1, Math.round(n * [0.7, 0.85, 1, 1.15][vegDetail()])); } // v1.12 VS-102 Low keeps undergrowth identity
+// ---------- v1.13 Step 5: alpha-cut leaf cards + wind sway ----------
+// Procedural card atlas (zero download/licence/precache weight — a CC0
+// GLB tree set was rejected: licence/size/tri budget could not beat
+// this on the entry phone, and merged cards keep 1 extra draw call per
+// segment). Quadrants: broadleaf / pine-needle / grass / fern-sprig.
+// Grayscale art x vertex colour, so every species keeps its own tint
+// and per-tree colour variation. alphaTest cutout (not transparent):
+// no sorting, depth-write on, cheap on tile GPUs.
+const leafCardTex = canvasTex(512, 512, (g) => {
+  g.clearRect(0, 0, 512, 512);
+  const leaf = (x, y, len, wid, ang, v) => {
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.fillStyle = `rgb(${v | 0},${v | 0},${v | 0})`;
+    g.beginPath(); g.moveTo(-len / 2, 0);
+    g.quadraticCurveTo(0, -wid, len / 2, 0);
+    g.quadraticCurveTo(0, wid, -len / 2, 0); g.fill(); g.restore();
+  };
+  // broadleaf cluster (top-left): dark pocket leaves, then lit leaves
+  for (let i = 0; i < 460; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.6) * 108;
+    const x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r * 0.92;
+    const edge = r / 108;
+    leaf(x, y, rnd(17, 34), rnd(5, 9), Math.random() * Math.PI,
+      82 + Math.random() * 120 + (1 - edge) * 28);
+  }
+  for (let i = 0; i < 90; i++) { // sunlit tips
+    const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.5) * 104;
+    leaf(128 + Math.cos(a) * r, 128 + Math.sin(a) * r * 0.92,
+      rnd(13, 24), rnd(4, 7), Math.random() * Math.PI, 205 + Math.random() * 50);
+  }
+  // pine needle sprays (top-right): branchlets radiating, needle strokes
+  for (let b = 0; b < 46; b++) {
+    const a = Math.random() * Math.PI * 2, r0 = Math.random() * 42;
+    const x0 = 384 + Math.cos(a) * r0, y0 = 128 + Math.sin(a) * r0 * 0.9;
+    const x1 = 384 + Math.cos(a) * rnd(78, 116), y1 = 128 + Math.sin(a) * rnd(70, 104);
+    for (let i = 0; i < 15; i++) {
+      const f = i / 15, x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+      const na = a + rnd(-0.85, 0.85), nl = rnd(13, 27) * (1 - f * 0.35);
+      const v = 78 + Math.random() * 150;
+      g.strokeStyle = `rgb(${v | 0},${v | 0},${v | 0})`; g.lineWidth = rnd(1.6, 2.8);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(na) * nl, y + Math.sin(na) * nl); g.stroke();
+    }
+  }
+  // grass blades (bottom-left): tapered strokes from the base line
+  for (let i = 0; i < 86; i++) {
+    const x = 14 + Math.random() * 228, lean = rnd(-46, 46), hgt = rnd(120, 238);
+    const v = 96 + Math.random() * 140;
+    g.strokeStyle = `rgb(${v | 0},${v | 0},${v | 0})`; g.lineWidth = rnd(2.6, 4.6); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x, 510);
+    g.quadraticCurveTo(x + lean * 0.3, 510 - hgt * 0.62, x + lean, 510 - hgt); g.stroke();
+  }
+  // fern sprigs (bottom-right): arched stems with paired leaflets
+  for (let sIdx = 0; sIdx < 9; sIdx++) {
+    const a = -Math.PI / 2 + (sIdx - 4) * 0.34 + rnd(-0.08, 0.08);
+    const len = rnd(150, 225);
+    for (let i = 0; i < 17; i++) {
+      const f = i / 17, droop = f * f * 46;
+      const x = 384 + Math.cos(a) * len * f, y = 502 + Math.sin(a) * len * f + droop;
+      const ll = (1 - f * 0.72) * 34;
+      leaf(x - ll * 0.42, y, ll, ll * 0.24, a - 0.95, 92 + Math.random() * 145);
+      leaf(x + ll * 0.42, y, ll, ll * 0.24, a + 0.95, 92 + Math.random() * 145);
+    }
+  }
+});
+const leafCardMat = registerEnvMat(new THREE.MeshStandardMaterial({
+  map: leafCardTex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true,
+  roughness: 0.94, metalness: 0, envMapIntensity: 0.26 })); // v1.13 Step 5
+// Wind: one shared time/strength uniform pair; per-material amplitude.
+// Vertex displacement by baked aSway (weight, phase) — merged clutter
+// has no per-tree objects to animate, so the sway lives in the shader.
+// Strength is preset-scaled (Low cheapest), 0 under Reduce Motion, and
+// eases to exactly 0 in a sandstorm so the storm look is untouched.
+const WIND = { t: 0, strength: 0, target: 0,
+  uTime: { value: 0 }, uStrength: { value: 0 } };
+function installWind(mat, amp) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWindTime = WIND.uTime;
+    sh.uniforms.uWindStrength = WIND.uStrength;
+    sh.uniforms.uWindAmp = { value: amp };
+    sh.vertexShader = 'attribute vec2 aSway; uniform float uWindTime; uniform float uWindStrength; uniform float uWindAmp;\n'
+      + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float wPh = aSway.y;
+          float gust = 0.62 + 0.38 * sin(uWindTime * 0.43 + wPh * 0.7);
+          float sway = sin(uWindTime * 1.55 + wPh) + 0.45 * sin(uWindTime * 2.9 + wPh * 1.7);
+          float k = aSway.x * uWindAmp * uWindStrength * gust;
+          transformed.x += sway * k;
+          transformed.z += cos(uWindTime * 1.18 + wPh * 1.3) * k * 0.62;
+          transformed.y -= abs(sway) * k * 0.16;
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'apexWind1';
+  return mat;
+}
+installWind(foliageMat, 0.05);
+installWind(leafCardMat, 0.085);
+function updateWind(dt) {
+  // Called once per rendered frame (frame()). dt is real frame time.
+  let target = 0;
+  if (!save.settings.reduceMotion) {
+    const q = effectiveQuality();
+    target = q === 'low' ? 0.55 : q === 'medium' ? 0.8 : q === 'ultra' ? 1.1 : 1;
+    const wt = weatherDirector.type, wi = weatherDirector.intensity || 0;
+    if (wt === 'sandstorm') target *= 1 - Math.min(1, wi); // storm look untouched
+    else if (wt === 'rain' || wt === 'fog') target *= 1 + 0.3 * wi;
+    else if (wt === 'snowfall') target *= 1 - 0.35 * wi;
+  }
+  WIND.target = target;
+  WIND.strength += (target - WIND.strength) * Math.min(1, dt * 2.6);
+  if (Math.abs(WIND.strength) < 0.001 && target === 0) WIND.strength = 0;
+  WIND.t += dt * (0.75 + WIND.strength * 0.45);
+  WIND.uTime.value = WIND.t;
+  WIND.uStrength.value = WIND.strength;
+}
+// Bake per-vertex sway weight/phase into a baked prop geometry. Weight
+// follows height above the prop base (trunk still, canopy moves);
+// phase is per-prop so a whole tree sways together, neighbours differ.
+function addSwayAttr(geo, scale = 1, box = null) {
+  geo.computeBoundingBox();
+  const b = box || geo.boundingBox;
+  const pos = geo.attributes.position, n = pos.count;
+  const arr = new Float32Array(n * 2);
+  const hgt = Math.max(0.2, b.max.y - b.min.y);
+  const phase = hash3((b.min.x + b.max.x) / 2, 0, (b.min.z + b.max.z) / 2, 23) * Math.PI * 2;
+  const ampK = scale * Math.max(0.3, Math.min(1, hgt / 3.2));
+  for (let i = 0; i < n; i++) {
+    const rel = Math.max(0, Math.min(1, (pos.getY(i) - b.min.y) / hgt));
+    arr[i * 2] = Math.pow(rel, 1.5) * ampK;
+    arr[i * 2 + 1] = phase;
+  }
+  geo.setAttribute('aSway', new THREE.BufferAttribute(arr, 2));
+  return geo;
+}
+const CARD_UV = { // atlas quadrants (u0, v0, u1, v1), inset vs mip bleed
+  broadleaf: [0.004, 0.504, 0.496, 0.996], needle: [0.504, 0.504, 0.996, 0.996],
+  grass: [0.004, 0.004, 0.496, 0.496], sprig: [0.504, 0.004, 0.996, 0.496],
+};
+function leafCardAt(kind, w, h, x, y, z, hexBot, hexTop, ry = 0, tilt = 0) {
+  const g = new THREE.PlaneGeometry(w, h);
+  const [u0, v0, u1, v1] = CARD_UV[kind] || CARD_UV.broadleaf;
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  // Atlas art is mid-grey, so brighten vertex colour or cards read
+  // darker than the solid canopy they shell.
+  paintGradient(g, -h / 2, h / 2,
+    new THREE.Color(hexBot).multiplyScalar(1.45).getHex(),
+    new THREE.Color(hexTop).multiplyScalar(1.4).getHex(), 0.1);
+  if (tilt) g.rotateX(tilt);
+  g.rotateY(ry);
+  g.translate(x, y, z);
+  return g;
+}
+// Crossed card pair (never edge-on from chase/cockpit) into parts[].
+function pushCardPair(parts, kind, w, h, x, y, z, hexBot, hexTop) {
+  const ry = rnd(0, Math.PI);
+  parts.push(leafCardAt(kind, w, h, x, y, z, hexBot, hexTop, ry, rnd(-0.14, 0.14)));
+  parts.push(leafCardAt(kind, w, h, x, y, z, hexBot, hexTop, ry + rnd(1.05, 1.45), rnd(-0.14, 0.14)));
+}
+// Attach merged card geometry + sway scale to a builder mesh; the
+// clutter builders bake it beside the solid geometry (same transform).
+function attachCards(mesh, cardParts, swayScale = 1, cardDetail = false) {
+  if (cardParts && cardParts.length) mesh.userData.cardGeo = merged(cardParts);
+  mesh.userData.swayScale = swayScale;
+  mesh.userData.cardDetail = cardDetail;
+  return mesh;
+}
 function hash3(x, y, z, seed) {
   const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed * 17.17) * 43758.5453;
   return v - Math.floor(v);
@@ -2305,6 +2707,7 @@ function makePine(variant, snowy) {
   }
   const tiers = 5 + detail + (variant % 2);
   const maxR = h * 0.36 * narrow; // v1.12 VS-091 wider, less spindly
+  const cardParts = []; // v1.13 Step 5 needle cards break the cone-tier read
   for (let i = 0; i < tiers; i++) {
     const f = tiers === 1 ? 0 : i / (tiers - 1);
     const ty = h * (0.34 + f * 0.54);
@@ -2314,6 +2717,13 @@ function makePine(variant, snowy) {
     const bot = new THREE.Color(gBot).multiplyScalar(0.8 + f * 0.35).getHex();
     const top = new THREE.Color(gTop).multiplyScalar(0.85 + f * 0.3).getHex();
     parts.push(pineTierAt(tr, th, rnd(-0.09, 0.09) + lean * ty, ty, rnd(-0.09, 0.09), bot, top, variant * 31 + i * 7 + h, snowy));
+    if (tr > h * 0.07) { // skip the tiny top tiers (sub-pixel cards)
+      const cTop = snowy ? new THREE.Color(top).lerp(new THREE.Color(0xdfeaf4), 0.45).getHex() : top;
+      // Low: crossed pair on the two widest tiers, single card above;
+      // Medium+: crossed everywhere. ~16-32 tris/tree.
+      if (detail > 0 || i < 2) pushCardPair(cardParts, 'needle', tr * 2.05, th * 1.2, lean * ty, ty, 0, bot, cTop);
+      else cardParts.push(leafCardAt('needle', tr * 2.05, th * 1.2, lean * ty, ty, 0, bot, cTop, rnd(0, Math.PI), rnd(-0.12, 0.12)));
+    }
   }
   // leader spike, snow-tipped on snowy pines
   parts.push(pineTierAt(h * 0.05 * narrow, h * 0.2, lean * h * 0.95, h * 0.95, 0, gBot, snowy ? 0xdfeaf4 : gTop, variant * 17 + 3, snowy));
@@ -2323,7 +2733,7 @@ function makePine(variant, snowy) {
   m.rotation.y = rnd(0, Math.PI * 2);
   m.rotation.z = lean;
   m.castShadow = true;
-  return m;
+  return attachCards(m, cardParts, 0.55); // pines sway less than broadleaf
 }
 
 function makeCactus(variant = 0) {
@@ -2358,7 +2768,7 @@ function makeCactus(variant = 0) {
     const m = new THREE.Mesh(merged(parts), foliageMat);
     m.userData.bucket = 'foliage';
     m.scale.setScalar(rnd(0.8, 1.3)); m.castShadow = true;
-    return m;
+    return attachCards(m, null, 0.12); // cactus: near-rigid
   }
   if (variant % 3 === 2) { // prickly pear: flattened pads + fruit dots
     const parts = [];
@@ -2380,7 +2790,7 @@ function makeCactus(variant = 0) {
     const m = new THREE.Mesh(merged(parts), foliageMat);
     m.userData.bucket = 'foliage';
     m.scale.setScalar(rnd(0.9, 1.4)); m.castShadow = true;
-    return m;
+    return attachCards(m, null, 0.12);
   }
   // saguaro: gradient trunk, rounded caps, elbow arms, flower crown
   const parts = [];
@@ -2407,7 +2817,7 @@ function makeCactus(variant = 0) {
   const m = new THREE.Mesh(merged(parts), foliageMat);
   m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.8, 1.4)); m.castShadow = true;
-  return m;
+  return attachCards(m, null, 0.12);
 }
 function makeAgave() {
   // Blue-green rosette: pointed leaves radiating from a low centre.
@@ -2424,7 +2834,7 @@ function makeAgave() {
   const m = new THREE.Mesh(merged(parts), foliageMat);
   m.userData.bucket = 'foliage';
   m.scale.setScalar(rnd(0.8, 1.3)); m.castShadow = true;
-  return m;
+  return attachCards(m, null, 0.3);
 }
 
 // ---------- Phase E builders: varied trees, undergrowth, dunes, drifts ----------
@@ -2470,10 +2880,14 @@ function makeBroadleaf(variant = 0) {
     parts.push(limbAt(lean * forkY, forkY, 0, mx, my, mz, 0.085, 0.05, 0x54402a));
     parts.push(limbAt(mx, my, mz, cx * 0.92, cy - 0.18, cz * 0.92, 0.05, 0.022, 0x5e4a30));
   }
+  const cardParts = []; // v1.13 Step 5 leaf cards on the canopy shell
+  const cardEvery = detail === 0 ? 2 : 1; // Low: every 2nd cluster (~24 tris)
   centres.forEach(([cx, cy, cz], i) => {
     const [bot, top] = pick(lobeCols);
     const r = rnd(0.46, 0.82) * (h / 4.6);
     parts.push(clusterAt(r, cx, cy, cz, bot, top, rnd(1.0, 1.3), rnd(0.78, 1.0), rnd(0.95, 1.25), i * 3 + variant));
+    if (i % cardEvery === 0)
+      pushCardPair(cardParts, 'broadleaf', r * 2.9, r * 2.4, cx, cy, cz, bot, top);
   });
   const m = new THREE.Mesh(merged(parts), foliageMat);
   m.userData.bucket = 'foliage';
@@ -2481,7 +2895,7 @@ function makeBroadleaf(variant = 0) {
   m.rotation.y = rnd(0, Math.PI * 2);
   m.rotation.z = lean;
   m.castShadow = true;
-  return m;
+  return attachCards(m, cardParts, 1);
 }
 
 
@@ -2509,13 +2923,17 @@ function makeFern() {
   m.scale.setScalar(rnd(0.8, 1.35));
   m.rotation.y = rnd(0, Math.PI * 2);
   m.castShadow = true;
-  return m;
+  const cardParts = [];
+  pushCardPair(cardParts, 'sprig', 1.7, 0.95, 0, 0.42, 0, 0x1e4c22, 0x5da244);
+  return attachCards(m, cardParts, 0.85, true);
 }
 
 function makeGrassTuft() {
   // v1.8 Phase 2a: denser gradient blades, count scaled by quality.
+  // v1.13 Step 5: fewer cone blades + crossed alpha grass cards (the
+  // cards read as real blades and sway; net tris flat-to-down).
   const parts = [];
-  const n = [5, 7, 9, 11][vegDetail()];
+  const n = [3, 5, 6, 8][vegDetail()];
   for (let i = 0; i < n; i++) {
     const bh = rnd(0.45, 0.78);
     const blade = new THREE.ConeGeometry(0.055, bh, 4, 1, true); // open: half the tris, base never seen
@@ -2528,7 +2946,9 @@ function makeGrassTuft() {
   }
   const m = new THREE.Mesh(merged(parts), foliageMat);
   m.userData.bucket = 'foliage';
-  return m;
+  const cardParts = [];
+  pushCardPair(cardParts, 'grass', 0.95, 0.72, 0, 0.34, 0, 0x335e28, pick([0x86ac4c, 0x9ab858, 0x6c9440]));
+  return attachCards(m, cardParts, 1, true);
 }
 function makeLeafLitter(n = 40) {
   // Fallen leaves scattered on the road surface (flat quads, autumn colours).
@@ -3015,7 +3435,12 @@ function makeBush(hex = 0x4a7a35, dry = false) {
   m.rotation.y = rnd(0, Math.PI * 2);
   m.scale.setScalar(rnd(0.85, 1.3));
   m.castShadow = true;
-  return m;
+  const cardParts = []; // v1.13 Step 5
+  const nCards = vegDetail() === 0 ? 2 : 3;
+  for (let i = 0; i < nCards; i++)
+    pushCardPair(cardParts, dry ? 'grass' : 'broadleaf', 1.25, 0.95,
+      rnd(-0.45, 0.45), rnd(0.45, 0.72), rnd(-0.3, 0.3), bot, top);
+  return attachCards(m, cardParts, 0.65, true);
 }
 
 function makeLog() {
@@ -3104,7 +3529,9 @@ function makeSnowBush() {
   m.userData.bucket = 'foliage';
   m.rotation.y = rnd(0, Math.PI * 2);
   m.castShadow = true;
-  return m;
+  const cardParts = [];
+  pushCardPair(cardParts, 'needle', 1.35, 0.95, 0, 0.62, 0, 0x24402e, 0x9fb8cc);
+  return attachCards(m, cardParts, 0.5, true);
 }
 function makeRockCutting() {
   // v1.8 Phase 2a highway: rocky cutting face beside the motorway —
@@ -3201,7 +3628,9 @@ function makeDryGrass() {
     parts.push(blade);
   }
   const m = new THREE.Mesh(merged(parts), vertMat);
-  return m;
+  const cardParts = []; // v1.13 Step 5 straw grass cards (sway in wind)
+  pushCardPair(cardParts, 'grass', 0.85, 0.62, 0, 0.3, 0, 0x8a6a34, pick([0xd8b45a, 0xe8c86a]));
+  return attachCards(m, cardParts, 0.8, true);
 }
 function makeFarmhouse(barn = false) {
   // Phase E: proper gable roof (triangular-prism geometry, ridge along the
@@ -3479,14 +3908,18 @@ function makeStreetTree() {
     const [cx, cy, cz] = centres[(i * 2) % (centres.length - 1)];
     parts.push(limbAt(0, 2.45, 0, cx * 0.85, cy - 0.22, cz * 0.85, 0.07, 0.028, 0x54402a));
   }
+  const cardParts = []; // v1.13 Step 5
   centres.forEach(([cx, cy, cz], i) => {
     const [bot, top] = pick(cols);
-    parts.push(clusterAt(rnd(0.55, 0.9), cx, cy, cz, bot, top, 1.15, 0.92, 1.05, i * 7 + 3));
+    const r = rnd(0.55, 0.9);
+    parts.push(clusterAt(r, cx, cy, cz, bot, top, 1.15, 0.92, 1.05, i * 7 + 3));
+    if (vegDetail() > 0 || i % 2 === 0)
+      pushCardPair(cardParts, 'broadleaf', r * 2.6, r * 2.2, cx, cy, cz, bot, top);
   });
   const m = new THREE.Mesh(merged(parts), vertMat);
   m.scale.set(rnd(0.9, 1.15), rnd(0.92, 1.25), rnd(0.9, 1.15));
   m.castShadow = true;
-  return m;
+  return attachCards(m, cardParts, 1);
 }
 
 function makePlanter() {
@@ -4009,28 +4442,77 @@ initEffects(scene);
 // via the director — never in Desert Dunes or Snow Peaks, whatever an
 // old save, ?rain=1 or a debug hook asks for.
 scene.add(camera); // the camera carries the droplet plane + wiper as children
-const RAIN_N = 900;
-let rainDrawn = RAIN_N; // v1.8 Phase 7: drawn subset (setRainVisuals)
-const rainGeo = new THREE.BufferGeometry();
+// v1.13 Step 6: instanced streak quads oriented to the drop velocity
+// (fall + wind slant + speed stream), replacing camera-facing Points
+// whose streaks could never slant with speed. One draw call, CPU cost
+// identical to before (the same rainPos array is the instance offset
+// attribute; only drawn drops simulate). Counts per preset are the
+// exact old caps — Low 270 / Medium 630 / High 900 — with Ultra now
+// truly denser (1125 pool) instead of pool-capped at High.
+const RAIN_N = 1125;
+let rainDrawn = RAIN_N; // drawn subset (setRainVisuals)
 const rainPos = new Float32Array(RAIN_N * 3);
 for (let i = 0; i < RAIN_N; i++) {
   rainPos[i * 3] = rnd(-25, 25);
   rainPos[i * 3 + 1] = rnd(0, 28);
-  rainPos[i * 3 + 2] = rnd(-34, -6); // v1.9.1: group sits at camera.z-8, so drops stay >=14 m ahead of the lens (was up to 12 m behind it: giant blurry streaks)
+  rainPos[i * 3 + 2] = rnd(-34, -6); // group sits at camera.z-8, drops stay >=14 m ahead of the lens
 }
-rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-const streakTex = canvasTex(16, 64, (g, w, h) => {
-  g.clearRect(0, 0, w, h);
-  const gr = g.createLinearGradient(0, 0, 0, h);
-  gr.addColorStop(0, 'rgba(190,215,235,0)'); gr.addColorStop(0.5, 'rgba(190,215,235,.8)');
-  gr.addColorStop(1, 'rgba(190,215,235,0)');
-  g.fillStyle = gr; g.fillRect(6, 0, 4, h);
+const rainGeo = new THREE.InstancedBufferGeometry();
+{
+  const quad = new THREE.PlaneGeometry(1, 1);
+  rainGeo.index = quad.index;
+  rainGeo.setAttribute('position', quad.attributes.position);
+  rainGeo.setAttribute('uv', quad.attributes.uv);
+  const off = new THREE.InstancedBufferAttribute(rainPos, 3);
+  off.setUsage(THREE.DynamicDrawUsage);
+  rainGeo.setAttribute('iOffset', off);
+  const seed = new Float32Array(RAIN_N);
+  for (let i = 0; i < RAIN_N; i++) seed[i] = Math.random();
+  rainGeo.setAttribute('iSeed', new THREE.InstancedBufferAttribute(seed, 1));
+  rainGeo.instanceCount = 0;
+}
+const rainMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: {
+    uOpacity: { value: 0 },
+    uVel: { value: new THREE.Vector3(0, -0.7, 0) }, // direction x streak length, set in updateRain
+    uWidth: { value: 0.07 },
+    uColor: { value: new THREE.Color(0xbfd4e8) },
+  },
+  vertexShader: `
+    attribute vec3 iOffset; attribute float iSeed;
+    uniform vec3 uVel; uniform float uWidth;
+    varying vec2 vUv; varying float vFade; varying float vSeed;
+    void main(){
+      vUv = uv; vSeed = iSeed;
+      float lenK = 0.75 + 0.5 * fract(iSeed * 7.13);
+      vec3 centre = iOffset + uVel * (uv.y - 0.5) * lenK;
+      vec4 mv = modelViewMatrix * vec4(centre, 1.0);
+      vec3 velView = normalize((modelViewMatrix * vec4(uVel, 0.0)).xyz);
+      vec3 side = normalize(cross(velView, vec3(0.0, 0.0, 1.0)) + vec3(0.02, 0.0, 0.0));
+      mv.xyz += side * (uv.x - 0.5) * uWidth * (0.7 + 0.6 * fract(iSeed * 3.71));
+      float depth = max(-mv.z, 0.1);
+      vFade = smoothstep(5.0, 15.0, depth) * exp(-max(depth - 18.0, 0.0) / 48.0);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float uOpacity; uniform vec3 uColor;
+    varying vec2 vUv; varying float vFade; varying float vSeed;
+    void main(){
+      float along = sin(vUv.y * 3.14159);
+      float across = 1.0 - abs(vUv.x - 0.5) * 2.0;
+      float a = uOpacity * vFade * along * across * across * (0.75 + 0.45 * fract(vSeed * 5.37));
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(uColor, a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
 });
-const rainMat = new THREE.PointsMaterial({ color: 0xbfd4e8, size: 1.15, /* v1.9.1: was 1.6 */ map: streakTex, transparent: true, opacity: 0.5, depthWrite: false });
 const rainGroup = new THREE.Group();
-const rainPoints = new THREE.Points(rainGeo, rainMat);
-rainPoints.frustumCulled = false;
-rainGroup.add(rainPoints);
+const rainMesh = new THREE.Mesh(rainGeo, rainMat);
+rainMesh.frustumCulled = false;
+rainMesh.renderOrder = 3;
+rainGroup.add(rainMesh);
 rainGroup.visible = false;
 scene.add(rainGroup);
 let rainOn = false;
@@ -4052,8 +4534,37 @@ const dropletTex = canvasTex(256, 256, (g, w, h) => {
   }
 });
 dropletTex.wrapT = THREE.RepeatWrapping; // Task F: slow downward creep
-const dropletPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9),
-  new THREE.MeshBasicMaterial({ map: dropletTex, transparent: true, opacity: 0.4, depthWrite: false }));
+// v1.13 Step 6: droplet shader — the wiper clears the sector it has
+// just swept (strongest at the blade, re-wetting behind it) instead of
+// sliding over an unchanged texture. Pivot in plane-local metres;
+// uClear is 0 in chase view, so lens droplets stay a faint cosmetic.
+const dropletMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: {
+    map: { value: dropletTex }, uOpacity: { value: 0.4 },
+    uCreep: { value: 0 }, uWiperAngle: { value: -0.55 },
+    uWiperDir: { value: 1 }, uClear: { value: 0 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D map; uniform float uOpacity; uniform float uCreep;
+    uniform float uWiperAngle; uniform float uWiperDir; uniform float uClear;
+    varying vec2 vUv;
+    void main(){
+      vec4 t = texture2D(map, vec2(vUv.x, fract(vUv.y + uCreep)));
+      vec2 p = (vUv - vec2(0.5)) * vec2(1.5, 0.9) - vec2(-0.42, -0.30);
+      float r = length(p);
+      float behind = uWiperDir * (uWiperAngle - atan(p.y, p.x));
+      float swept = step(0.0, behind) * exp(-behind * 2.4)
+        * smoothstep(0.62, 0.5, r) * smoothstep(0.04, 0.14, r);
+      float a = t.a * uOpacity * (1.0 - 0.82 * uClear * swept);
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(t.rgb, a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+const dropletPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), dropletMat);
 dropletPlane.position.set(0, -0.02, -0.55);
 dropletPlane.visible = false;
 camera.add(dropletPlane);
@@ -4064,8 +4575,14 @@ const camWiper = new THREE.Group();
 {
   const bladeGeo = new THREE.BoxGeometry(0.55, 0.035, 0.012);
   bladeGeo.translate(0.275, 0, 0); // pivot at the wiper's left end
-  const blade = new THREE.Mesh(bladeGeo, new THREE.MeshBasicMaterial({ color: 0x14161a }));
-  camWiper.add(blade);
+  const wiperMat = new THREE.MeshBasicMaterial({ color: 0x14161a });
+  const blade = new THREE.Mesh(bladeGeo, wiperMat);
+  const armGeo = new THREE.BoxGeometry(0.3, 0.014, 0.008); // v1.13 Step 6 arm + pivot joint
+  armGeo.translate(0.15, 0.012, 0.006);
+  const arm = new THREE.Mesh(armGeo, wiperMat);
+  const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 10), wiperMat);
+  joint.rotation.x = Math.PI / 2;
+  camWiper.add(blade, arm, joint);
   camWiper.position.set(-0.42, -0.32, -0.52);
   camWiper.visible = false;
   camera.add(camWiper);
@@ -4379,11 +4896,12 @@ const _mirrorHidden = [mirrorGroup, clusterPlane, dropletPlane, camWiper];
 const _mirrorWas = [false, false, false, false];
 function renderMirror() {
   if (!mirrorGroup.visible) return;
-  // Task F: the mirror re-renders the whole scene — at 60 fps that
-  // doubles cockpit GPU work for a 256x128 texture. Refresh at
-  // 30 Hz High / 20 Hz Medium / 10 Hz Low; the texture simply holds
-  // between refreshes (imperceptible in a rear-view mirror).
-  const mq = effectiveQuality(); const interval = mq === 'ultra' || mq === 'high' ? 2 : mq === 'medium' ? 3 : 4; // v1.12 Low mirror 15 Hz (direct render funds it)
+  // v1.13 Step 1 (brief): the mirror is OFF on Low — refreshCockpitVisibility
+  // hides the group there, and QUALITY_PROFILE.mirror is now the single
+  // source for the refresh interval (0 = off, Medium every 3rd frame,
+  // High/Ultra every 2nd; 384x192 RT). The texture holds between refreshes.
+  const interval = qualityProfile(effectiveQuality()).mirror;
+  if (!interval) return;
   if (!mirrorForce && ++mirrorFrame % interval !== 0) return;
   mirrorForce = false;
   // The car sits at z = 0 (the world moves around it); the rear camera
@@ -4434,10 +4952,11 @@ function setRainVisuals(intensity, dryingSheen = 0) {
   rainOn = on;
   rainGroup.visible = on;
   if (on) {
-    rainMat.opacity = 0.5 * intensity;
-    const rq = effectiveQuality(); const rainCap = rq === 'low' ? 0.3 : rq === 'medium' ? 0.7 : 1; // v1.9.2 Low cap; high + ultra full rain
-    rainDrawn = Math.floor(RAIN_N * Math.min(1, intensity) * rainCap); // Task F particle cap
-    rainGeo.setDrawRange(0, rainDrawn);
+    rainMat.uniforms.uOpacity.value = 0.55 * intensity;
+    const rq = effectiveQuality();
+    const rainCapN = rq === 'low' ? 270 : rq === 'medium' ? 630 : rq === 'ultra' ? RAIN_N : 900; // v1.13 Step 6 exact old caps + true Ultra density
+    rainDrawn = Math.min(RAIN_N, Math.floor(rainCapN * Math.min(1, intensity)));
+    rainGeo.instanceCount = rainDrawn;
   }
   const wetI = Math.max(intensity, dryingSheen);
   setRoadWet(wetI > 0.02 && weatherAllowed(currentMap.id, 'rain'), false, wetI); // sheen even if streaks off
@@ -4458,7 +4977,11 @@ function updateRain(dt, dz = 0) {
     if (x > 25) x = -25;
     rainPos[i * 3] = x; rainPos[i * 3 + 1] = y; rainPos[i * 3 + 2] = z;
   }
-  rainGeo.attributes.position.needsUpdate = true;
+  rainGeo.attributes.iOffset.needsUpdate = true;
+  // Streak direction = drop velocity relative to the car (fall + slant
+  // + speed stream); length grows a little with speed, capped gentle.
+  const velLen = 0.55 + Math.min(G.speedMs, 45) * 0.012;
+  rainMat.uniforms.uVel.value.set(2.5 + slant * 0.35, -26, G.speedMs * 0.92).normalize().multiplyScalar(velLen);
   const cockpit = save.settings.camera === 'cockpit' && (G.state === 'playing' || G.state === 'paused');
   // WD-015: chase view gets very subtle lens droplets at high intensity.
   const chaseDrops = !cockpit && weatherDirector.intensity > 0.8 &&
@@ -4466,17 +4989,23 @@ function updateRain(dt, dz = 0) {
   dropletPlane.visible = cockpit || chaseDrops;
   // Kept faint: big lens blobs in chase view are a headache/visibility
   // risk (eye-checked 1612x720); cockpit glass keeps the fuller look.
-  if (chaseDrops) dropletPlane.material.opacity = 0.035 + 0.035 * weatherDirector.intensity;
+  if (chaseDrops) { dropletMat.uniforms.uOpacity.value = 0.035 + 0.035 * weatherDirector.intensity; dropletMat.uniforms.uClear.value = 0; }
   camWiper.visible = cockpit;
   if (cockpit) {
     // Task F: droplet density follows rain intensity; drops creep
     // down the glass (texture offset, no geometry work). Low keeps
     // them static + fainter.
     const inten = weatherDirector.intensity;
-    dropletPlane.material.opacity = (effectiveQuality() === 'low' ? 0.22 : 0.3) + 0.3 * inten;
-    if (effectiveQuality() !== 'low' && !save.settings.reduceMotion) dropletTex.offset.y -= dt * 0.02 * (0.5 + inten);
+    dropletMat.uniforms.uOpacity.value = (effectiveQuality() === 'low' ? 0.22 : 0.3) + 0.3 * inten;
+    dropletMat.uniforms.uClear.value = 1;
+    if (effectiveQuality() !== 'low' && !save.settings.reduceMotion) dropletMat.uniforms.uCreep.value = (dropletMat.uniforms.uCreep.value + dt * 0.02 * (0.5 + inten)) % 1;
   }
-  if (cockpit) camWiper.rotation.z = -0.55 + Math.sin(G.time * 2.4) * 0.55; // sweep
+  if (cockpit) {
+    const sweep = Math.sin(G.time * 2.4);
+    camWiper.rotation.z = -0.55 + sweep * 0.55; // sweep
+    dropletMat.uniforms.uWiperAngle.value = camWiper.rotation.z;
+    dropletMat.uniforms.uWiperDir.value = Math.cos(G.time * 2.4) >= 0 ? 1 : -1;
+  }
 }
 // ---------- Weather Director visuals (v1.7.0) ----------
 // Distant dust wall: one big gradient billboard on the horizon that
@@ -4533,10 +5062,11 @@ function updateWeatherParticles(dt, dz = 0) {
       z += dz * 0.94;
       if (z > -9) { z -= 105; x = rnd(-45, 45); y = rnd(0, 24); }
       if (kind === 'snow') { y -= (3.2 + (i % 5) * 0.5) * dt * rm; x += Math.sin(G.time * 1.6 + i) * dt * 2.2 * rm; }
-      else if (kind === 'mist') { // WD-010 slow drifting mist patches
+      else if (kind === 'mist') { // WD-010 + v1.13 Step 6 stratified layers
         x += Math.sin(G.time * 0.4 + i * 0.7) * dt * 1.6 * rm;
-        y += Math.sin(G.time * 0.6 + i) * dt * 0.35;
-        if (y < 0.4) y = 0.4; if (y > 7) y = 7;
+        const layerY = [0.6, 1.9, 3.8][i % 3]; // ground pool / road / canopy wisps
+        y += ((layerY + Math.sin(G.time * 0.5 + i) * 0.4) - y) * Math.min(1, dt * 0.5);
+        if (y < 0.35) y = 0.35; if (y > 7) y = 7;
       } else if (weatherDirector.type === 'heathaze') { // WD-011 faint slow shimmer dust
         x += (2.5 + (i % 5)) * dt * rm; y += Math.sin(G.time * 1.4 + i * 0.7) * dt * 0.5;
       } else { x += (14 + (i % 7) * 2.4) * dt * weatherDirector.crosswindDir * rm; y += Math.sin(G.time * 2 + i * 0.7) * dt * 1.4; }
@@ -4547,7 +5077,7 @@ function updateWeatherParticles(dt, dz = 0) {
   }
   wxGeo.attributes.position.needsUpdate = true;
   wxMat.opacity = storm ? 0.85 * inten
-    : kind === 'mist' ? (weatherDirector.type === 'fog' ? 0.34 : 0.24) * inten
+    : kind === 'mist' ? (weatherDirector.type === 'fog' ? 0.3 : 0.21) * inten // v1.13 Step 6: larger patches, gentler alpha
     : weatherDirector.type === 'heathaze' ? 0.3 * inten : 0.85 * inten;
 }
 // WD-012 avalanche plume: a translucent snow wall that sweeps down
@@ -4692,6 +5222,7 @@ const splashAlpha = new Float32Array(SPLASH_MAX * 4);
 const splashAge = new Float32Array(SPLASH_MAX).fill(SPLASH_LIFE + 1);
 const splashXZ = new Float32Array(SPLASH_MAX * 2);
 const splashR = new Float32Array(SPLASH_MAX);
+const splashAspect = new Float32Array(SPLASH_MAX).fill(1); // v1.13 Step 6 elliptical rings, not uniform circles
 let splashHead = 0, splashAcc = 0;
 const splashGeo = new THREE.BufferGeometry();
 splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
@@ -4713,6 +5244,9 @@ const splashTex = canvasTex(64, 64, (g) => {
   g.beginPath(); g.arc(32, 32, 26, 0, 7); g.stroke();
   g.strokeStyle = 'rgba(215,232,248,.4)'; g.lineWidth = 2;
   g.beginPath(); g.arc(32, 32, 17, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(225,240,252,.8)'; // crown droplets kicked up by the drop
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2 + 0.4;
+    g.beginPath(); g.arc(32 + Math.cos(a) * 22, 32 + Math.sin(a) * 22, 2.2, 0, 7); g.fill(); }
 });
 const splashMesh = new THREE.Mesh(splashGeo, new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
@@ -4738,7 +5272,7 @@ function updateSplashes(dt, dz, rate) { // rate = rings/sec (0 = dry)
       splashAge[i] = 0;
       splashXZ[i * 2] = Math.max(-5.4, Math.min(5.4, G.x + rnd(-5.4, 5.4))); // WD-076 on-road only
       splashXZ[i * 2 + 1] = rnd(-46, -7); // ahead of the car, never at the lens
-      splashR[i] = rnd(0.16, 0.34);
+      splashR[i] = rnd(0.16, 0.34); splashAspect[i] = rnd(0.72, 1.35);
     }
   } else splashAcc = 0;
   let dirty = false, any = false;
@@ -4753,7 +5287,8 @@ function updateSplashes(dt, dz, rate) { // rate = rings/sec (0 = dry)
     const x = splashXZ[i * 2], z = splashXZ[i * 2 + 1];
     const y = roadHeightAtZ(z) + 0.045;
     const base = i * 12;
-    const verts = [x - r, z - r, x + r, z - r, x - r, z + r, x + r, z + r];
+    const rx = r * splashAspect[i], rz = r / splashAspect[i];
+    const verts = [x - rx, z - rz, x + rx, z - rz, x - rx, z + rz, x + rx, z + rz];
     for (let v = 0; v < 4; v++) {
       splashPos[base + v * 3] = verts[v * 2];
       splashPos[base + v * 3 + 1] = splashAge[i] >= SPLASH_LIFE ? -50 : y;
@@ -4770,60 +5305,108 @@ function updateSplashes(dt, dz, rate) { // rate = rings/sec (0 = dry)
 // standard material catches the sky/lamp env like standing water on
 // top of the wet-road sheen. Parked underground when dry.
 const PUDDLE_MAX = 30, PUDDLE_RIM = 12; // WD-077 smoother rim
-const puddlePos = new Float32Array(PUDDLE_MAX * (PUDDLE_RIM + 1) * 3);
+// v1.13 Step 6: two rings (centre / 65% / rim) with a per-vertex alpha
+// fade, so puddles melt into the asphalt instead of reading as hard
+// pale ellipses. Still one pooled draw call.
+const PUDDLE_VERTS = 1 + PUDDLE_RIM * 2;
+const puddlePos = new Float32Array(PUDDLE_MAX * PUDDLE_VERTS * 3);
 const puddleState = []; // {x,z,rx,rz,active}
 for (let i = 0; i < PUDDLE_MAX; i++) puddleState.push({ x: 0, z: 0, rx: 1, rz: 1, active: false });
 const puddleGeo = new THREE.BufferGeometry();
 puddleGeo.setAttribute('position', new THREE.BufferAttribute(puddlePos, 3));
 { // flat up-normals: a standard material without normals shades NaN,
   // which bloom then smears into a black rectangle (found in evidence)
-  const n = new Float32Array(PUDDLE_MAX * (PUDDLE_RIM + 1) * 3);
+  const n = new Float32Array(PUDDLE_MAX * PUDDLE_VERTS * 3);
   for (let i = 0; i < n.length; i += 3) n[i + 1] = 1;
   puddleGeo.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  const fade = new Float32Array(PUDDLE_MAX * PUDDLE_VERTS);
+  for (let i = 0; i < PUDDLE_MAX; i++) {
+    const c = i * PUDDLE_VERTS;
+    fade[c] = 1;
+    for (let v = 0; v < PUDDLE_RIM; v++) { fade[c + 1 + v] = 0.85; fade[c + 1 + PUDDLE_RIM + v] = 0; }
+  }
+  puddleGeo.setAttribute('aFade', new THREE.BufferAttribute(fade, 1));
 }
 {
   const idx = [];
   for (let i = 0; i < PUDDLE_MAX; i++) {
-    const c = i * (PUDDLE_RIM + 1);
-    for (let v = 0; v < PUDDLE_RIM; v++) idx.push(c, c + 1 + ((v + 1) % PUDDLE_RIM), c + 1 + v);
-    for (let v = 0; v <= PUDDLE_RIM; v++) puddlePos[(c + v) * 3 + 1] = -50;
+    const c = i * PUDDLE_VERTS;
+    for (let v = 0; v < PUDDLE_RIM; v++) {
+      const v2 = (v + 1) % PUDDLE_RIM;
+      idx.push(c, c + 1 + v2, c + 1 + v);
+      idx.push(c + 1 + v, c + 1 + PUDDLE_RIM + v2, c + 1 + PUDDLE_RIM + v);
+      idx.push(c + 1 + v, c + 1 + v2, c + 1 + PUDDLE_RIM + v2);
+    }
+    for (let v = 0; v < PUDDLE_VERTS; v++) puddlePos[(c + v) * 3 + 1] = -50;
   }
   puddleGeo.setIndex(idx);
 }
 const puddleMat = new THREE.MeshStandardMaterial({ color: 0x647b96, roughness: 0.04,
   metalness: 0.05, envMapIntensity: 1.6, transparent: true, opacity: 0,
   depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+puddleMat.onBeforeCompile = (sh) => {
+  sh.vertexShader = 'attribute float aFade; varying float vPuddleFade;\n' + sh.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\n vPuddleFade = aFade;');
+  sh.fragmentShader = 'varying float vPuddleFade;\n' + sh.fragmentShader.replace(
+    '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= vPuddleFade;');
+};
+puddleMat.customProgramCacheKey = () => 'apexPuddleFade1';
 const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
 puddleMesh.frustumCulled = false;
 puddleMesh.renderOrder = 1;
 puddleMesh.visible = false;
 scene.add(puddleMesh);
 function puddleActiveCount() { return puddleState.filter(p => p.active).length; }
+const _puddleCol = new THREE.Color();
 function updatePuddles(dt, dz, wet) { // wet = roadWetIntensity 0..1
-  puddleMat.opacity = 0.08 + 0.26 * wet; // sheen patch, never a black blob
-  let any = false;
+  // v1.13 Step 6 quality per preset: Low fewer, duller puddles (fill +
+  // env cost capped on the entry phone); High/Ultra glossier standing
+  // water tinted by the live fog/sky colour. Env/sky reflection only —
+  // no planar reflection pass (SSR stays deferred, Step 4).
+  const q = effectiveQuality();
+  const cap = q === 'low' ? 14 : q === 'medium' ? 22 : PUDDLE_MAX;
+  puddleMat.roughness = q === 'low' ? 0.09 : q === 'medium' ? 0.06 : q === 'ultra' ? 0.03 : 0.04;
+  puddleMat.envMapIntensity = q === 'low' ? 1.1 : q === 'medium' ? 1.35 : q === 'ultra' ? 1.85 : 1.6;
+  puddleMat.opacity = (0.06 + 0.24 * wet) * (q === 'low' ? 0.85 : 1); // sheen patch, never a black blob
+  puddleMat.color.copy(scene.fog.color).lerp(_puddleCol.set(0x8fa8c0), 0.45);
+  if (wet <= 0.02) { // fully dry (or a dry map): park every puddle now
+    for (let i = 0; i < PUDDLE_MAX; i++) if (puddleState[i].active) {
+      puddleState[i].active = false;
+      const c = i * PUDDLE_VERTS;
+      for (let v = 0; v < PUDDLE_VERTS; v++) puddlePos[(c + v) * 3 + 1] = -50;
+    }
+    puddleMesh.visible = false;
+    puddleGeo.attributes.position.needsUpdate = true;
+    return;
+  }
+  let any = false, active = 0;
+  for (const p of puddleState) if (p.active) active++;
   for (let i = 0; i < PUDDLE_MAX; i++) {
     const p = puddleState[i];
     if (!p.active) {
-      if (wet > 0.22 && Math.random() < dt * 1.6) { // seed ahead in the rain fog
-        p.active = true; p.x = rnd(-3.6, 3.6); p.z = rnd(-135, -95); // WD-077 inside rain fog
+      if (wet > 0.22 && active < cap && Math.random() < dt * 1.6) { // seed ahead in the rain fog
+        p.active = true; active++; p.x = rnd(-3.6, 3.6); p.z = rnd(-135, -95); // WD-077 inside rain fog
         p.rx = rnd(0.7, 1.4); p.rz = rnd(1.2, 2.4);
       } else continue;
     }
     p.z += dz;
     if (p.z - p.rz > 16) { // behind the camera: recycle ahead or park
-      if (wet > 0.22) { p.x = rnd(-3.6, 3.6); p.z = rnd(-135, -105); p.rx = rnd(0.7, 1.4); p.rz = rnd(1.2, 2.4); }
-      else { p.active = false; const c = i * (PUDDLE_RIM + 1); for (let v = 0; v <= PUDDLE_RIM; v++) puddlePos[(c + v) * 3 + 1] = -50; continue; }
+      if (wet > 0.22 && active <= cap) { p.x = rnd(-3.6, 3.6); p.z = rnd(-135, -105); p.rx = rnd(0.7, 1.4); p.rz = rnd(1.2, 2.4); }
+      else { p.active = false; active--; const c = i * PUDDLE_VERTS; for (let v = 0; v < PUDDLE_VERTS; v++) puddlePos[(c + v) * 3 + 1] = -50; continue; }
     }
     any = true;
-    const c = i * (PUDDLE_RIM + 1);
+    const c = i * PUDDLE_VERTS;
     puddlePos[c * 3] = p.x; puddlePos[c * 3 + 1] = roadHeightAtZ(p.z) + 0.025; puddlePos[c * 3 + 2] = p.z;
-    for (let v = 0; v < PUDDLE_RIM; v++) {
-      const a = (v / PUDDLE_RIM) * Math.PI * 2;
-      const x = p.x + Math.cos(a) * p.rx, z = p.z + Math.sin(a) * p.rz;
-      puddlePos[(c + 1 + v) * 3] = x;
-      puddlePos[(c + 1 + v) * 3 + 1] = roadHeightAtZ(z) + 0.025; // drape over hills
-      puddlePos[(c + 1 + v) * 3 + 2] = z;
+    for (let ring = 0; ring < 2; ring++) {
+      const rk = ring === 0 ? 0.65 : 1;
+      for (let v = 0; v < PUDDLE_RIM; v++) {
+        const a = (v / PUDDLE_RIM) * Math.PI * 2;
+        const x = p.x + Math.cos(a) * p.rx * rk, z = p.z + Math.sin(a) * p.rz * rk;
+        const vi = c + 1 + ring * PUDDLE_RIM + v;
+        puddlePos[vi * 3] = x;
+        puddlePos[vi * 3 + 1] = roadHeightAtZ(z) + 0.025; // drape over hills
+        puddlePos[vi * 3 + 2] = z;
+      }
     }
   }
   puddleMesh.visible = any && wet > 0.05;
@@ -4848,10 +5431,71 @@ const roadRoughTex = canvasTex(256, 256, (g, w, h) => {
     g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3);
   }
 }, { repeat: [1, 8] });
-// v1.8 Phase 2a: the roughness noise doubles as a bump map (aggregate
-// relief under the sun/headlights). Wet-rain sheen still comes from
-// setRoadWet() roughness/env values — bump only breaks the reflection up.
-const roadMat = registerEnvMat(new THREE.MeshStandardMaterial({ map: asphaltTex, roughnessMap: roadRoughTex, bumpMap: roadRoughTex, bumpScale: 0.35, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.45 })); // v1.11 asphalt is a dielectric: near-zero metalness kills the coloured mirror
+// v1.13 Step 6: procedural tangent-space normal map for asphalt
+// (canvas-generated, no external asset, licence-free). Tileable value
+// noise height -> Sobel normal; aggregate relief now holds up at
+// grazing angles where the old bump map broke down, and breaks the
+// wet-road env streak into real sparkle. One 256x256 linear texture.
+const roadNormalTex = (() => {
+  const S = 256;
+  const lattices = [8, 16, 32, 64].map(n => {
+    const g = new Float32Array(n * n);
+    for (let i = 0; i < g.length; i++) g[i] = Math.random();
+    return { n, g };
+  });
+  const sample = (lat, x, y) => {
+    const { n, g } = lat;
+    const fx = (x / S) * n, fy = (y / S) * n;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const at = (xx, yy) => g[(((yy % n) + n) % n) * n + (((xx % n) + n) % n)];
+    return (at(x0, y0) * (1 - sx) + at(x0 + 1, y0) * sx) * (1 - sy)
+      + (at(x0, y0 + 1) * (1 - sx) + at(x0 + 1, y0 + 1) * sx) * sy;
+  };
+  const height = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let h = 0, amp = 0.5;
+    for (const lat of lattices) { h += sample(lat, x, y) * amp; amp *= 0.55; }
+    const grain = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    height[y * S + x] = h + (grain - Math.floor(grain)) * 0.16; // aggregate grain
+  }
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  const H = (x, y) => height[(((y % S) + S) % S) * S + (((x % S) + S) % S)];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (H(x - 1, y) - H(x + 1, y)) * 2.4;
+    const dy = (H(x, y - 1) - H(x, y + 1)) * 2.4;
+    const inv = 1 / Math.hypot(dx, dy, 1);
+    const o = (y * S + x) * 4;
+    img.data[o] = (dx * inv * 0.5 + 0.5) * 255;
+    img.data[o + 1] = (dy * inv * 0.5 + 0.5) * 255;
+    img.data[o + 2] = (inv * 0.5 + 0.5) * 255;
+    img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace; // normals are data, not colour
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 20); // ~2 m tiles across/along the 12x40 m strip
+  t.anisotropy = Math.min(anisotropyCap(), renderer.capabilities.getMaxAnisotropy());
+  return t;
+})();
+// v1.13 Step 6: retroreflective marking mask (lane dashes + edge lines
+// only — present on every map) so markings lift gently at night / in
+// rain under the headlights. Intensity is driven in
+// applyWeatherVisuals and is exactly 0 in a sandstorm and by day.
+const roadMarkingTex = canvasTex(256, 512, (g, w, h) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff';
+  const mx = m => ((m + 6) / 12) * w;
+  for (const m of [-1.75, 1.75]) for (let y = 0; y < h; y += 64) g.fillRect(mx(m) - 2, y, 4, 32);
+  for (const m of [-5.55, 5.55]) g.fillRect(mx(m) - 2, 0, 4, h);
+});
+roadMarkingTex.wrapT = THREE.RepeatWrapping;
+let roadNormalBase = 0.5; // per-preset, set in applyGraphics
+const roadMat = registerEnvMat(new THREE.MeshStandardMaterial({ map: asphaltTex, roughnessMap: roadRoughTex, normalMap: roadNormalTex, normalScale: new THREE.Vector2(0.5, 0.5), emissiveMap: roadMarkingTex, emissive: 0xfff2d8, emissiveIntensity: 0, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.45 })); // v1.11 asphalt is a dielectric: near-zero metalness kills the coloured mirror
 // v1.9.1 far road strip: one draw call of road from z-380 to the
 // horizon, draped on the hill profile, so the road never visibly
 // ends/pops where segments recycle or fog-cull (downhill sight-lines
@@ -4923,10 +5567,15 @@ function setRoadWet(wet, force = false, intensity = 1) {
   roadWet = wet; roadWetIntensity = inten;
   const f = ROAD_FINISH[currentMap.id] || ROAD_FINISH.city;
   roadMat.userData._envBase = f.envMapIntensity; // v1.12 env registry base follows map finish
-  roadMat.userData._envWetLift = wet ? 0.22 * inten : 0;
+  const wetQ = effectiveQuality();
+  const wetFloor = wetQ === 'low' ? 0.42 : wetQ === 'medium' ? 0.38 : wetQ === 'ultra' ? 0.32 : 0.34; // v1.13 Step 6 per-preset wet quality (never a mirror)
+  const wetEnvLift = wetQ === 'low' ? 0.16 : wetQ === 'medium' ? 0.22 : wetQ === 'ultra' ? 0.32 : 0.28;
+  roadMat.userData._envWetLift = wet ? wetEnvLift * inten : 0;
+  const nScale = roadNormalBase * (1 - 0.45 * inten); // standing water fills the aggregate
+  roadMat.normalScale.set(nScale, nScale);
   roadMat.envMapIntensity = (f.envMapIntensity + roadMat.userData._envWetLift) * envScaleK;
   if (wet) {
-    roadMat.roughness = f.roughness + (0.38 - f.roughness) * inten; // v1.12 VS-177 wet floor raised, never a mirror
+    roadMat.roughness = f.roughness + (wetFloor - f.roughness) * inten; // v1.12 VS-177 wet floor, per preset Step 6
     roadMat.metalness = f.metalness + (0.1 - f.metalness) * inten;
     roadMat.color.copy(_wetCol.set(f.color)).lerp(_wetCol.set(0x7d7d7d), inten); // wet asphalt goes darker
     // v1.8 Phase 2b: sidewalks/curbs go wet too (darker + reflective);
@@ -4944,10 +5593,12 @@ function setRoadWet(wet, force = false, intensity = 1) {
   applyWetPaint(inten); // v1.11 Phase 4: vehicle paint soaks with the road
   if (toggled || force) roadMat.needsUpdate = true;
 }
-const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.26 });
+const sidewalkNormalTex = roadNormalTex.clone();
+sidewalkNormalTex.repeat.set(2, 14); sidewalkNormalTex.needsUpdate = true;
+const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, normalMap: sidewalkNormalTex, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.92, metalness: 0, envMapIntensity: 0.26 }); // v1.13 Step 6 shared procedural normal detail
 const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.92, envMapIntensity: 0.3 });
 const trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.95, envMapIntensity: 0.25 });
-const frondMat = new THREE.MeshStandardMaterial({ map: frondTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.35 });
+const frondMat = installWind(new THREE.MeshStandardMaterial({ map: frondTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.35 }), 0.11); // v1.13 Step 5 fronds sway
 const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c2f3a, roughness: 0.5, metalness: 0.55, envMapIntensity: 0.6 }); // v1.11 painted metal
 const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffe9b0, emissive: 0xffc46b, emissiveIntensity: 2.4 }); // v1.8: still blooms (>1.0 threshold), no white blob
 const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb45e, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); // VS-021/VS-044 // v1.8: 0.30 -> 0.2, pools glow instead of orbing
@@ -5053,7 +5704,17 @@ const frondGeo = (() => {
   ring(8, 3.5, 1.45, 0.52, 0);
   ring(5, 2.7, 0.72, 0.16, 0.35);
   ring(3, 1.9, 0.3, -0.18, 0.62); // v1.8 Phase 2b: upright spear leaves
-  return mergeGeometries(parts);
+  const geo = mergeGeometries(parts);
+  { // v1.13 Step 5: sway weight by distance from the crown centre
+    const pos = geo.attributes.position, arr = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const d = Math.hypot(pos.getX(i), pos.getZ(i));
+      arr[i * 2] = Math.min(1, d / 3.2);
+      arr[i * 2 + 1] = Math.atan2(pos.getZ(i), pos.getX(i));
+    }
+    geo.setAttribute('aSway', new THREE.BufferAttribute(arr, 2));
+  }
+  return geo;
 })();
 const trunkGeo = (() => {
   // v1.8 Phase 2b: gently curving segmented trunk (alternating radii
@@ -5395,42 +6056,60 @@ function clutterBuilder(seg) {
   // triangles far away; trees/dunes/guardrails (the silhouette) stay
   // until the fog limit exactly as the v1.9.1 no-pop fix requires.
   const stdParts = { sil: [], det: [] }, shinyParts = { sil: [], det: [] },
-    foliageParts = { sil: [], det: [] };
-  const bake = (mesh, x, y, z, ry = 0, rx = 0) => {
-    // Caller rotation ADDS to any random rotation the builder already set
-    // (e.g. a dune's long-axis direction), it never replaces it.
-    mesh.position.set(x, y, z); mesh.rotation.y += ry; mesh.rotation.x += rx; mesh.updateMatrix();
-    mesh.geometry.applyMatrix4(mesh.matrix);
+    foliageParts = { sil: [], det: [] }, cardParts = { sil: [], det: [] }; // v1.13 Step 5
+  const bakeGeo = (geo, mesh, z) => {
+    geo.applyMatrix4(mesh.matrix);
     // Task C: drape the prop over the hill — each vertex shifts by the
     // road-height change between its z and the prop centre z (whose y
     // the caller already placed on terrain/road height). Long props
     // (guardrails, fences, wires, leaf litter) bend with the slope
     // instead of floating/sinking at their ends; small props shear by
     // a few cm, invisible. Still one merged mesh per segment.
-    const pos = mesh.geometry.attributes.position;
-    const centreH = roadHeightAtZ(seg.position.z + z);
+    const pos = geo.attributes.position;
+    const centreH = roadHeightAtZCached(seg.position.z + z);
     for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, pos.getY(i) + roadHeightAtZ(seg.position.z + pos.getZ(i)) - centreH);
+      pos.setY(i, pos.getY(i) + roadHeightAtZCached(seg.position.z + pos.getZ(i)) - centreH);
     }
-    return mesh.geometry;
+    return geo;
+  };
+  const bake = (mesh, x, y, z, ry = 0, rx = 0) => {
+    // Caller rotation ADDS to any random rotation the builder already set
+    // (e.g. a dune's long-axis direction), it never replaces it.
+    mesh.position.set(x, y, z); mesh.rotation.y += ry; mesh.rotation.x += rx; mesh.updateMatrix();
+    return bakeGeo(mesh.geometry, mesh, z);
   };
   const put = (bucket, geo, placeY) => {
     const info = recordContactBlob(seg, geo, placeY);
     bucket[info.detail ? 'det' : 'sil'].push(geo);
+    return info;
   };
   return {
     // vertex-colour props (vertMat; foliage-tagged builders -> foliageMat)
     add(mesh, x, y, z, ry = 0, rx = 0) {
-      put(mesh.userData.bucket === 'foliage' ? foliageParts : stdParts, bake(mesh, x, y, z, ry, rx), y);
+      const isFoliage = mesh.userData.bucket === 'foliage';
+      const geo = bake(mesh, x, y, z, ry, rx);
+      // v1.13 Step 5: foliage + its alpha cards carry wind-sway weights
+      if (isFoliage) addSwayAttr(geo, mesh.userData.swayScale ?? 1);
+      put(isFoliage ? foliageParts : stdParts, geo, y);
+      if (mesh.userData.cardGeo) {
+        const cg = bakeGeo(mesh.userData.cardGeo, mesh, z);
+        geo.computeBoundingBox();
+        addSwayAttr(cg, mesh.userData.swayScale ?? 1, geo.boundingBox);
+        // Tree cards are silhouette (they stay as the distant billboard
+        // shell when the detail tail drops); grass/bush cards are detail.
+        cardParts[mesh.userData.cardDetail ? 'det' : 'sil'].push(cg);
+      }
     },
     // galvanised-steel props (vertMatShiny) — guardrails
     addShiny(mesh, x, y, z, ry = 0) { put(shinyParts, bake(mesh, x, y, z, ry, 0), y); },
     build() {
-      for (const [bucket, mat] of [[stdParts, vertMat], [foliageParts, foliageMat], [shinyParts, vertMatShiny]]) {
+      for (const [bucket, mat] of [[stdParts, vertMat], [foliageParts, foliageMat], [shinyParts, vertMatShiny], [cardParts, leafCardMat]]) {
         const parts = [...bucket.sil, ...bucket.det];
         if (!parts.length) continue;
         const m = new THREE.Mesh(merged(parts), mat);
-        m.castShadow = true; m.receiveShadow = true;
+        // Cards do not cast: the solid canopy already casts, and an
+        // alpha-tested shadow pass per segment is not worth it on Low.
+        m.castShadow = mat !== leafCardMat; m.receiveShadow = true;
         m.userData.ownGeo = true;
         // v1.11 drawRange LOD boundary (see above): index count of the
         // silhouette head; the detail tail drops beyond the detail limit.
@@ -5493,7 +6172,7 @@ function bendSegment(seg) {
   const bend = (mesh, yOff, zScale = 1, zOff = 0) => {
     const pos = mesh.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, yOff + roadHeightAtZ(segZ + zOff + pos.getZ(i) * zScale));
+      pos.setY(i, yOff + roadHeightAtZCached(segZ + zOff + pos.getZ(i) * zScale));
     }
     pos.needsUpdate = true;
     mesh.geometry.computeVertexNormals();
@@ -5505,7 +6184,7 @@ function bendSegment(seg) {
     // is preserved (vertices carry their own +/-0.13 y).
     const pos = c.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, c.userData.baseY[i] + roadHeightAtZ(segZ + pos.getZ(i)));
+      pos.setY(i, c.userData.baseY[i] + roadHeightAtZCached(segZ + pos.getZ(i)));
     }
     pos.needsUpdate = true;
     c.geometry.computeVertexNormals();
@@ -5887,6 +6566,7 @@ function populateCity(seg) {
       seg.userData.buildingMesh.receiveShadow = true;
       seg.add(seg.userData.buildingMesh);
     }
+    seg.userData.buildingMesh.material = FACADE_ATLAS.mat; // rebind after atlas release/rebuild
     seg.userData.buildingMesh.geometry.dispose();
     seg.userData.buildingMesh.geometry = mergeGeometries(bParts);
     seg.userData.buildingMesh.visible = true;
@@ -5915,6 +6595,7 @@ function populateCity(seg) {
       seg.userData.neonMesh = new THREE.Mesh(new THREE.BufferGeometry(), NEON_ATLAS.mat);
       seg.add(seg.userData.neonMesh);
     }
+    seg.userData.neonMesh.material = NEON_ATLAS.mat; // rebind after atlas release/rebuild
     seg.userData.neonMesh.geometry.dispose();
     seg.userData.neonMesh.geometry = mergeGeometries(nParts);
     seg.userData.neonMesh.visible = true;
@@ -5938,11 +6619,19 @@ function populateCity(seg) {
   // instead of one mesh per prop. Builders return fresh geometry each call,
   // so the transform is baked straight into it.
   const clutterParts = { sil: [], det: [] }; // v1.11 silhouette/detail LOD order (see clutterBuilder)
+  const cityCardParts = { sil: [], det: [] }; // v1.13 Step 5 street-tree cards
   const addClutter = (mesh, x, y, z, ry = 0) => {
     mesh.position.set(x, y, z); mesh.rotation.y = ry; mesh.updateMatrix();
     mesh.geometry.applyMatrix4(mesh.matrix);
     const info = recordContactBlob(seg, mesh.geometry, y);
     clutterParts[info.detail ? 'det' : 'sil'].push(mesh.geometry);
+    if (mesh.userData.cardGeo) {
+      const cg = mesh.userData.cardGeo;
+      cg.applyMatrix4(mesh.matrix);
+      mesh.geometry.computeBoundingBox();
+      addSwayAttr(cg, mesh.userData.swayScale ?? 1, mesh.geometry.boundingBox);
+      cityCardParts[mesh.userData.cardDetail ? 'det' : 'sil'].push(cg);
+    }
   };
   // v1.11 palm + streetlight contact blobs (instanced props, fixed spots)
   for (const p of seg.userData.palms) seg.userData.contactBlobs.push({
@@ -6066,6 +6755,17 @@ function populateCity(seg) {
       clutter.userData.lodOn = true;
       seg.add(clutter); seg.userData.cityProps.push(clutter);
     }
+    // v1.13 Step 5: street-tree alpha cards, one merged mesh/segment
+    const cparts = [...cityCardParts.sil, ...cityCardParts.det];
+    if (cparts.length) {
+      const cards = new THREE.Mesh(merged(cparts), leafCardMat);
+      cards.receiveShadow = true;
+      cards.userData.ownGeo = true;
+      cards.userData.lodDetailStart = cityCardParts.sil.reduce((a, g) => a + (g.index ? g.index.count : g.attributes.position.count), 0);
+      cards.userData.lodFull = cards.geometry.index ? cards.geometry.index.count : cards.geometry.attributes.position.count;
+      cards.userData.lodOn = true;
+      seg.add(cards); seg.userData.cityProps.push(cards);
+    }
   }
   // segment signs (bus / stop / direction) merge into ONE atlas mesh
   const signParts = [];
@@ -6081,6 +6781,7 @@ function populateCity(seg) {
     const side = bbTall.side;
     bb.position.set(bbTall.mesh.userData.frontX - side * 0.55, bbTall.mesh.userData.height + 1.95, bbZ);
     bb.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    bb.userData.lodFar = true; // v1.13 Step 2: roof billboard drops beyond ~88% fog
     seg.add(bb); seg.userData.cityProps.push(bb);
   }
   if (crossCz !== null) { // cross street: side road, traffic lights, zebra, signs
@@ -6147,7 +6848,7 @@ function populateDesert(seg) {
   // Task C flavour: loose sand collects on steep dune faces.
   const slopeC = roadSlopeAtS(segS(seg));
   const sandChance = Math.min(0.55, currentMap.loose.chance + difficultyPatchAdd + (Math.abs(slopeC) > 0.07 ? 0.30 : Math.abs(slopeC) < 0.02 ? -0.10 : 0)); // GP-027 capped
-  const sandy = srand01() < (G.mode === 'mission' && G.mission && G.mission.type === 'offroad' ? Math.max(sandChance, 0.85) : sandChance); // GP-094 mission cadence
+  const sandy = srand01() < (missionOffroad ? Math.max(sandChance, 0.85) : sandChance); // GP-094 mission cadence
   seg.userData.surface = sandy ? 'sand' : 'desertroad';
   // Sand blown across part of the road (asphalt edges stay visible).
   setPatch(seg, sandy ? 'sand' : null, srnd(6.5, 8.5), srnd(20, 30), srnd(-1.5, 1.5), srnd(-5, 5)); // v1.9.1: was 9-11 x 39 full-road sheet
@@ -6224,7 +6925,7 @@ function populateSnow(seg) {
   // Task C flavour: ice sheets form on downhills (brake early!).
   const slopeC = roadSlopeAtS(segS(seg));
   const iceChance = Math.min(0.55, currentMap.loose.chance + difficultyPatchAdd + (slopeC < -0.05 ? 0.22 : slopeC > 0.05 ? -0.12 : 0)); // GP-027 capped
-  if (srand01() < (G.mode === 'mission' && G.mission && G.mission.type === 'offroad' ? Math.max(iceChance, 0.85) : iceChance)) { // GP-094
+  if (srand01() < (missionOffroad ? Math.max(iceChance, 0.85) : iceChance)) { // GP-094
     const w = srnd(5, 8), cx = srnd(-2.5, 2.5);
     seg.userData.surface = 'ice';
     setPatch(seg, 'ice', w, srnd(14, 26), cx, srnd(-8, 8));
@@ -6288,7 +6989,14 @@ function populateSnow(seg) {
   }
 }
 const shaftMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffe9a0, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const shaftGeo = new THREE.PlaneGeometry(2.2, 14);
+let shaftBase = 0.07; // v1.13 Step 4: per-preset god-ray strength (applyGraphics)
+// v1.13 Step 6: crossed shaft planes merged into the shared geometry —
+// the shaft reads from every camera angle for +2 tris, same draw calls.
+const shaftGeo = (() => {
+  const a = new THREE.PlaneGeometry(2.2, 14);
+  const b = new THREE.PlaneGeometry(2.2, 14); b.rotateY(Math.PI / 2);
+  return mergeGeometries([a, b]);
+})();
 function populateForest(seg) {
   setCityVisible(seg, false);
   displaceTerrain(seg.userData.terrain, seg.position.z, currentMap.terrain.amp);
@@ -6298,7 +7006,7 @@ function populateForest(seg) {
   const sC = segS(seg);
   const hC = roadHeightAtS(sC), hAvg = (roadHeightAtS(sC - 50) + roadHeightAtS(sC + 50)) / 2;
   const dirtChance = Math.min(0.55, currentMap.loose.chance + difficultyPatchAdd + (hC < hAvg - 0.8 ? 0.28 : hC > hAvg + 0.8 ? -0.14 : 0)); // GP-027 capped
-  const dirty = srand01() < (G.mode === 'mission' && G.mission && G.mission.type === 'offroad' ? Math.max(dirtChance, 0.85) : dirtChance); // GP-094
+  const dirty = srand01() < (missionOffroad ? Math.max(dirtChance, 0.85) : dirtChance); // GP-094
   seg.userData.surface = dirty ? 'dirt' : 'forestroad';
   setPatch(seg, dirty ? 'dirt' : null, srnd(7, 9), srnd(16, 28), srnd(-1, 1), srnd(-6, 6)); // v1.9.1: was 10-12 wide
   const amp = currentMap.terrain.amp;
@@ -6387,7 +7095,7 @@ function populateForest(seg) {
       shaft.userData.farDetail = true; // v1.8 Phase 7: additive overdraw, invisible through far fog
       const shaftZ = rnd(-14, 14);
       shaft.position.set(rnd(-4, 4), 5 + roadHeightAtZ(seg.position.z + shaftZ), shaftZ);
-      shaft.rotation.set(0.3, rnd(0, 3), 0.35);
+      shaft.rotation.set(0.3, rnd(0, 3), 0.3 + rnd(-0.08, 0.08)); // v1.13 Step 6 consistent sun lean
       seg.userData.scenery.add(shaft);
     }
   }
@@ -6564,12 +7272,18 @@ function updateSegmentVisibility(force = false) {
     const detail = seg.position.z > detailLimit;
     const far = seg.position.z > farLimit;
     for (const m of seg.userData.clutter || []) {
+      // v1.13 Step 5 card LOD: alpha leaf cards are the near/mid canopy
+      // shell; beyond the detail limit (~80% fog, leaf detail sub-pixel)
+      // the whole card mesh culls and the solid canopy silhouette is
+      // the distant impostor — saves ~half the card draw calls on Low.
+      if (m.material === leafCardMat) m.visible = detail;
       if (m.userData.lodDetailStart !== undefined && m.userData.lodOn !== detail) {
         m.userData.lodOn = detail;
         m.geometry.setDrawRange(0, detail ? m.userData.lodFull : m.userData.lodDetailStart);
       }
     }
     for (const m of seg.userData.cityProps || []) {
+      if (m.material === leafCardMat) m.visible = detail && currentMap.id === 'city'; // v1.13 Step 5 card LOD (city-only props)
       if (m.userData.lodDetailStart !== undefined && m.userData.lodOn !== detail) {
         m.userData.lodOn = detail;
         m.geometry.setDrawRange(0, detail ? m.userData.lodFull : m.userData.lodDetailStart);
@@ -6583,6 +7297,9 @@ function updateSegmentVisibility(force = false) {
     }
     if (seg.userData.parkedVisual && currentMap.id === 'city')
       seg.userData.parkedVisual.visible = detail; // v1.12 SY-075
+    // v1.13 Step 2: street-name blade text is unreadable beyond the
+    // detail limit — cull its draw call there (city Low -3..-4 calls).
+    if (seg.userData.lampBlade) seg.userData.lampBlade.visible = currentMap.id === 'city' && detail;
     if (seg.userData.bladeGlow && currentMap.id === 'city') {
       seg.userData.bladeGlow.visible = !!seg.userData.blade.userData.shown &&
         seg.position.z > -120 && seg.position.z < 40; // SY-075 halo is sub-pixel beyond 120 m in fog
@@ -6642,6 +7359,45 @@ lampFrameInst.castShadow = true;
 const _im = new THREE.Matrix4(), _im2 = new THREE.Matrix4();
 const _iq = new THREE.Quaternion(), _ie = new THREE.Euler();
 const _ip = new THREE.Vector3(), _is = new THREE.Vector3();
+// v1.13 Step 4: real streetlight lighting, cheaply. Four pooled
+// PointLights ride the nearest city lamps on Medium+ only — they are
+// added to the scene only then, so Low (entry phone) never pays the
+// point-light shader cost and its programs/look are unchanged; off-city
+// they leave the scene too. Fake glow/pools stay on every preset.
+const lampLights = [];
+for (let i = 0; i < 4; i++) {
+  const l = new THREE.PointLight(0xffc46b, 0, 30, 1.7);
+  l.position.set(0, -50, 0);
+  lampLights.push(l);
+}
+let lampLightsOn = false;
+function syncLampLights() {
+  let want = false;
+  try { want = currentMap.id === 'city' && effectiveQuality() !== 'low'; } catch (e) { want = false; }
+  if (want === lampLightsOn) return;
+  lampLightsOn = want;
+  for (const l of lampLights) { if (want) scene.add(l); else { scene.remove(l); l.intensity = 0; } }
+}
+const _lampCand = []; // reused candidate list (no per-frame allocation)
+function positionLampLights() {
+  if (!lampLightsOn) return;
+  _lampCand.length = 0;
+  for (const seg of segments) {
+    if (!seg.visible) continue;
+    for (const lamp of seg.userData.lamps) {
+      const lz = seg.position.z + lamp.position.z;
+      if (lz < -85 || lz > 25) continue;
+      const dir = Math.cos(lamp.rotation.y);
+      _lampCand.push([Math.abs(lz + 16), lamp.position.x + dir * 1.55, lamp.position.y + 5.9, lz]);
+    }
+  }
+  _lampCand.sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < lampLights.length; i++) {
+    const c = _lampCand[i];
+    if (c) lampLights[i].position.set(c[1], c[2], c[3]);
+    else lampLights[i].position.set(0, -50, 0);
+  }
+}
 function syncCityInstances() {
   const city = currentMap.id === 'city';
   palmFrondInst.visible = palmTrunkInst.visible = lampFrameInst.visible =
@@ -6708,6 +7464,7 @@ function syncCityInstances() {
   lampBulbInst.instanceMatrix.needsUpdate = true;
   lampPoolInst.instanceMatrix.needsUpdate = true;
   lampGlowInst.instanceMatrix.needsUpdate = true;
+  positionLampLights(); // v1.13 Step 4: pooled real lights ride nearest lamps
 }
 syncCityInstances();
 
@@ -7268,7 +8025,7 @@ function updateExtras(dt, dz, playing, brake) {
     if (EXTRAS.air.t >= EXTRAS.air.dur && playing) { // WD-048 landing puff + soft boing
       burstAt(G.x, G.roadY + 0.25, 1.6, 0xd9c9a8, 10, { gravity: 2.5, spread: 0.6, life: 1.3 });
       blip(240, 420, 0.18, 'sine', 0.05);
-      showCaption('Landed safely!');
+      showCaption(t('caption.landed'));
     }
   }
   // v1.9.0: oasis/ramp/tumbleweed/log/bridge/deer are scheduled by the
@@ -7402,7 +8159,7 @@ const TRAFFIC_FILES = ['sedan', 'taxi', 'van', 'suv', 'truck', 'police'];
 // main.js, css, Latin fonts) is already loaded by the time this module runs,
 // so it counts as done from the start; each GLB adds its real on-disk size
 // as the LoadingManager finishes it. Sizes are exact bytes (stat, 2026-11-30).
-const SHELL_BYTES = 670681 + 957913 + 244013 + 12148 + 47025 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-15, v1.11 Phase 5; update if main.js/css change)
+const SHELL_BYTES = 670681 + 1168392 + 277580 + 12148 + 181408 + 29732 + 35348; // three + main + css + tokens + i18n + fonts (stat 2026-12-17, v1.13 Step 7; update if main.js/css change)
 const GLB_BYTES = {
   'assets/traffic/sedan.glb': 172216, 'assets/traffic/taxi.glb': 175608, 'assets/traffic/van.glb': 175664,
   'assets/traffic/suv.glb': 207572, 'assets/traffic/truck.glb': 176360, 'assets/traffic/police.glb': 195336,
@@ -7426,7 +8183,9 @@ const _countedLoadUrls = new Set();
 loadManager.onProgress = (url, loaded, total) => {
   if (window.__ready) return; // boot only — later car loads must not rewind the bar
   loadItemsDone = loaded; loadItemsTotal = total;
-  if (!_countedLoadUrls.has(url)) { _countedLoadUrls.add(url); loadBytesDone += (GLB_BYTES[url] || 0); }
+  // v1.13 Step 2: traffic loads in the background — its bytes are not
+  // part of the boot bar total any more.
+  if (!_countedLoadUrls.has(url) && !url.includes('assets/traffic/')) { _countedLoadUrls.add(url); loadBytesDone += (GLB_BYTES[url] || 0); }
   updateLoadBar();
 };
 const trafficTemplates = new Map(); // name -> {scene, scale, wheels}
@@ -7439,6 +8198,29 @@ const trafficTemplates = new Map(); // name -> {scene, scale, wheels}
 // never cast shadows before — cars floated at noon).
 const trafficLightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 trafficLightMat.color.setScalar(1.15); // v1.11 gentle HDR pop, under bloom blow-out
+// v1.13 Step 5 lane-change indicators: one merged mesh per vehicle
+// (front/rear/side amber lamps). Template shares trafficLightMat so
+// parked cars merge it into the lamp bucket (no extra call); a live
+// slot binds its own material whose shader brightens only the lamps
+// on the signalling side (sign of local x; model is rotated PI, so
+// the caller passes the negated world direction).
+function makeIndicatorMat() {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true });
+  m.userData.uIndSide = { value: 0 };
+  m.userData.uIndOn = { value: 0 };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uIndSide = m.userData.uIndSide;
+    sh.uniforms.uIndOn = m.userData.uIndOn;
+    sh.vertexShader = 'varying float vIndX;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vIndX = position.x;');
+    sh.fragmentShader = 'varying float vIndX; uniform float uIndSide; uniform float uIndOn;\n'
+      + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= (uIndSide != 0.0 && sign(vIndX) == uIndSide)
+          ? mix(0.32, 2.7, uIndOn) : 0.5;`);
+  };
+  m.customProgramCacheKey = () => 'apexIndicator1';
+  return m;
+}
 const trafficBlinkMats = { red: [], blue: [] }; // police + ambulance bars
 
 // v1.11 Phase 4: traffic surface classification. The Kenney GLBs share ONE
@@ -7461,8 +8243,8 @@ function trafficSurface(mat) {
           float sat = mx - mn;
           if (c.b - c.r > 0.17 && lum > 0.42) return vec3(0.07, 0.0, 1.0);   // pale-blue glass
           if (lum < 0.055) return vec3(0.95, 0.0, 0.0);                        // tyre / near-black
-          if (sat > 0.16) return vec3(0.33, 0.22, 0.0);                        // paint
-          if (lum > 0.42) return vec3(0.34, 0.18, 0.0);                        // v1.12 VS-143 pale paint, not chrome
+          if (sat > 0.16) return vec3(0.26, 0.30, 0.0);                        // paint (v1.13 Step 5 glossier, clearcoat-like)
+          if (lum > 0.42) return vec3(0.27, 0.24, 0.0);                        // v1.12 VS-143 pale paint, not chrome
           if (c.b - c.r > 0.035 && lum < 0.34) return vec3(0.16, 0.08, 0.4);   // grey-blue glass/trim
           return vec3(0.58, 0.12, 0.0);                                        // trim
         }`)
@@ -7472,7 +8254,7 @@ function trafficSurface(mat) {
           vec3 cls = apexTrafficClass(tc);
           float lum = dot(tc, vec3(0.2126, 0.7152, 0.0722));
           tc = mix(tc, vec3(lum), 0.10) * 0.97;                 // de-toy saturation
-          tc *= mix(vec3(1.0), vec3(0.42, 0.50, 0.62), cls.z); // smoke the glass
+          tc *= mix(vec3(1.0), vec3(0.50, 0.58, 0.70), cls.z); // smoke the glass (v1.13 Step 5: readable, sky-reflecting)
           diffuseColor.rgb = tc;
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -7638,6 +8420,21 @@ function addTrafficDetails(scene3, name, box, size, wheels) {
     arch.rotateY(Math.PI / 2);
     arch.translate(Math.sign(c.x || 1) * (w / 2 - 0.01), c.y, c.z);
     trim.push(paint(arch, DARK));
+    // v1.13 Step 5 alloy hub cap + dark centre on the outer face, so
+    // GLB wheels read as wheels (not black discs) from chase distance.
+    const hub = new THREE.CylinderGeometry(ws.y * 0.27, ws.y * 0.27, 0.035, 14);
+    hub.rotateZ(Math.PI / 2);
+    hub.translate(c.x + Math.sign(c.x || 1) * (ws.x / 2 + 0.004), c.y, c.z);
+    trim.push(paint(hub, 0xb9c1ca));
+    const cap = new THREE.CylinderGeometry(ws.y * 0.1, ws.y * 0.1, 0.045, 10);
+    cap.rotateZ(Math.PI / 2);
+    cap.translate(c.x + Math.sign(c.x || 1) * (ws.x / 2 + 0.006), c.y, c.z);
+    trim.push(paint(cap, 0x2a2e36));
+  }
+  // v1.13 Step 5 side rub strip + rear reflectors (merged, no calls)
+  for (const side of [-1, 1]) {
+    trim.push(boxAt(0.02, h * 0.045, l * 0.66, side * (w / 2 + 0.004), y0 + h * 0.3, 0, 0x23262e));
+    lamps.push(boxAt(w * 0.14, h * 0.035, 0.025, side * w * 0.36, y0 + h * 0.17, rear - 0.04, 0xb00d06));
   }
   if (name === 'suv' || name === 'van') { // roof rails
     for (const side of [-1, 1]) trim.push(boxAt(0.05, 0.045, l * 0.55, side * w * 0.34, box.max.y + 0.025, -l * 0.04, 0x2c3138));
@@ -7680,6 +8477,17 @@ function addTrafficDetails(scene3, name, box, size, wheels) {
   const brakeMesh = new THREE.Mesh(merged(brake), trafficLightMat);
   brakeMesh.name = 'VehicleBrake';
   scene3.add(brakeMesh);
+  { // v1.13 Step 5 indicators (rear corners + side repeaters + front)
+    const ind = [];
+    for (const side of [-1, 1]) {
+      ind.push(boxAt(w * 0.09, h * 0.09, 0.035, side * w * 0.465, y0 + h * 0.44, rear - 0.03, 0xff9a1a));
+      ind.push(boxAt(0.03, h * 0.05, l * 0.07, side * (w / 2 + 0.006), y0 + h * 0.5, front - l * 0.24, 0xff9a1a));
+      ind.push(boxAt(w * 0.07, h * 0.07, 0.03, side * w * 0.47, y0 + h * 0.4, front + 0.03, 0xff9a1a));
+    }
+    const indMesh = new THREE.Mesh(merged(ind), trafficLightMat);
+    indMesh.name = 'VehicleIndicators';
+    scene3.add(indMesh);
+  }
   if (name === 'police') {
     // Friendly light bar on a dark base: red/blue halves blink alternately
     // (steady under reduceMotion). Separate meshes so each half can pulse.
@@ -7745,12 +8553,23 @@ function mergeWheelAxles(wheels) {
 function bindTrafficSlot(slot, model) {
   slot.wheels = [];
   slot._detail = null;
+  slot._indicators = null;
   model.traverse(o => {
     if (/wheel/i.test(o.name)) slot.wheels.push(o);
     else if (o.name === 'VehicleDetail') slot._detail = o;
     else if (o.name === 'VehicleBrake') o.material = slot.brakeMat;
+    else if (o.name === 'VehicleIndicators') { o.material = slot.indMat; slot._indicators = o; }
   });
   slot._brakeLevel = 0;
+  resetTrafficLane(slot);
+}
+// v1.13 Step 5 lane-change state (see updateTrafficLaneChanges).
+function resetTrafficLane(slot) {
+  slot._lanePhase = ''; // '' | 'signal' | 'move'
+  slot._laneFrom = 0; slot._laneTo = 0; slot._laneDir = 0;
+  slot._laneT = 0; slot._laneCooldown = 4 + Math.random() * 6;
+  if (slot.group) slot.group.rotation.y = 0;
+  if (slot.indMat) { slot.indMat.userData.uIndSide.value = 0; slot.indMat.userData.uIndOn.value = 0; }
 }
 
 const trafficPool = [];
@@ -7780,7 +8599,7 @@ async function loadTraffic() {
           // v1.11 Phase 4: classified surfaces (glass/paint/tyre/chrome)
           // + real paint-colour variants; env/roughness are the wet-sheen
           // bases the shader scales from.
-          m.roughness = 0.38; m.metalness = 0.0; m.envMapIntensity = 0.78;
+          m.roughness = 0.38; m.metalness = 0.0; m.envMapIntensity = 0.92; // v1.13 Step 5 paint/glass env lift
           trafficSurface(m);
           registerWetPaint(m);
           paintMats = trafficPaintVariants(name, m, scene3);
@@ -7812,6 +8631,8 @@ async function loadTraffic() {
     const g = new THREE.Group(); g.visible = false; scene.add(g);
     trafficPool.push({ group: g, model: null, wheels: [], active: false, speedKmh: 60, passed: false, z: 0,
       brakeMat: new THREE.MeshBasicMaterial({ vertexColors: true }), _brakeLevel: 0, _detail: null,
+      indMat: makeIndicatorMat(), _indicators: null, _lanePhase: '', _laneFrom: 0, _laneTo: 0,
+      _laneDir: 0, _laneT: 0, _laneCooldown: 6,
       // Audit C2: per-vehicle half-extents, set from the template at spawn.
       // Defaults are the largest legal traffic footprint (1.85 w / 4.3 l).
       // Audit m25: per-vehicle wheel radius, set from the template at spawn.
@@ -7901,6 +8722,17 @@ function _trafficGroup(parts, wheels, extras, size) {
     const brake = new THREE.Mesh(merged(parts.brake), trafficLightMat);
     brake.name = 'VehicleBrake';
     g.add(brake);
+  }
+  { // v1.13 Step 5 indicators sized from the footprint
+    const ind = [];
+    for (const side of [-1, 1]) {
+      ind.push(boxAt(0.16, 0.14, 0.05, side * (size.x / 2 - 0.1), size.y * 0.38, -(size.z / 2 + 0.02), 0xff9a1a));
+      ind.push(boxAt(0.04, 0.1, 0.22, side * (size.x / 2 + 0.01), size.y * 0.44, size.z * 0.28, 0xff9a1a));
+      ind.push(boxAt(0.14, 0.12, 0.05, side * (size.x / 2 - 0.1), size.y * 0.36, size.z / 2 + 0.02, 0xff9a1a));
+    }
+    const indMesh = new THREE.Mesh(merged(ind), trafficLightMat);
+    indMesh.name = 'VehicleIndicators';
+    g.add(indMesh);
   }
   for (const axle of mergeWheelAxles(wheels)) g.add(axle); // v1.11 P4 axle merge
   for (const e of (extras || [])) g.add(e);
@@ -8088,6 +8920,9 @@ function addParkedCars() {
   if (!names.length) return;
   segments.forEach((seg, i) => {
     if (i % 2 !== 0) return; // Phase D: parked on every other segment (was every 3rd)
+    // v1.13 Step 2: traffic may land mid-drive (lazy boot) — never pop a
+    // parked car in beside/ahead of the player on near segments.
+    if (G.state === 'playing' && Math.abs(seg.position.z) < 70) return;
     const models = [];
     const addOne = (side) => {
       const tpl = trafficTemplates.get(pick(names));
@@ -8298,8 +9133,8 @@ const _upAxis = new THREE.Vector3(0, 1, 0);
 const _cc = new THREE.Color();
 function syncContactShadows() {
   // Shadow offset direction: away from the sun, horizontal component.
-  const hl = Math.hypot(SUN_DIR.x, SUN_DIR.z) || 1;
-  const ox = -SUN_DIR.x / hl, oz = -SUN_DIR.z / hl;
+  const hl = Math.hypot(LIGHT_DIR.x, LIGHT_DIR.z) || 1; // v1.13 Step 4: moonlight direction at night
+  const ox = -LIGHT_DIR.x / hl, oz = -LIGHT_DIR.z / hl;
   let n = 0;
   // v1.12 VS-002/010: blobs stretch away from the sun (real shadow
   // direction, stronger on Low where no shadow map exists) and reach
@@ -8725,6 +9560,58 @@ const TINTS = {
 // every map and in the showroom; metallic/chameleon keep their character
 // through env reflection and iridescence instead of a hue shift (the old
 // chameleon offsetHSL(+0.03) also pushed yellow toward green).
+// v1.13 Step 4 (audit H-C2): paint/glass material CLASS used to freeze at
+// model-load preset — boot Low then switch Ultra kept Standard paint
+// forever; boot High then adaptive-drop to Low kept Physical paint the
+// Low profile assumes away. Live paint/glass meshes register here with
+// their build spec; applyGraphics rebuilds only the ones whose class no
+// longer matches the effective preset (no GLB reload, wet/env registries
+// re-bound, old material disposed). Dead entries (car switched) prune.
+const presetMats = []; // {mesh, kind:'paint'|'glass', spec}
+function registerPresetMat(mesh, kind, spec) { presetMats.push({ mesh, kind, spec }); }
+function makeGlassMaterial(tint, dark) {
+  const m = effectiveQuality() === 'low'
+    ? new THREE.MeshStandardMaterial()
+    : new THREE.MeshPhysicalMaterial({ clearcoat: 1.0, clearcoatRoughness: 0.05 });
+  m.name = 'Glass';
+  m.color.setHex(tint.color);
+  m.roughness = 0.06; m.metalness = 0.0; // v1.11 P4 automotive glass: dielectric, sharp env reflection
+  m.transparent = true;
+  m.opacity = dark ? Math.min(0.9, tint.opacity + 0.22) : tint.opacity;
+  // v1.13 Step 5: no transmission anywhere (perf); Low glass env lift
+  // so it reflects sky instead of reading flat grey.
+  m.envMapIntensity = tint.env + (effectiveQuality() === 'low' ? 0.22 : 0);
+  m.side = THREE.DoubleSide;
+  return _ownMat(m);
+}
+function rebuildPresetMats(q) {
+  if (!presetMats.length) return;
+  const wantPhysical = q !== 'low';
+  const swapped = new Map(); // old material -> new (shared spoiler paint)
+  let wetDirty = false;
+  for (let i = presetMats.length - 1; i >= 0; i--) {
+    const e = presetMats[i];
+    let root = e.mesh;
+    while (root.parent) root = root.parent;
+    if (root !== scene && root !== garageScene) { presetMats.splice(i, 1); continue; }
+    const old = e.mesh.material;
+    if (!old || !!old.isMeshPhysicalMaterial === wantPhysical) continue;
+    let neu = swapped.get(old);
+    if (!neu) {
+      neu = e.kind === 'paint'
+        ? makePaintMaterial(e.spec.hex, e.spec.finish)
+        : registerEnvMat(makeGlassMaterial(e.spec.tint, e.spec.dark));
+      if (e.kind === 'paint') { registerWetPaint(neu); wetDirty = true; }
+      // unbind the old material from the live registries, then free it
+      const wi = wetPaintMats.indexOf(old); if (wi >= 0) wetPaintMats.splice(wi, 1);
+      const ei = envMats.indexOf(old); if (ei >= 0) envMats.splice(ei, 1);
+      old.dispose();
+      swapped.set(old, neu);
+    }
+    e.mesh.material = neu;
+  }
+  if (wetDirty) applyWetPaint(roadWetIntensity);
+}
 function makePaintMaterial(hex, finish) {
   const col = new THREE.Color(hex);
   const lum = 0.299 * col.r + 0.587 * col.g + 0.114 * col.b; // linear-space luminance proxy
@@ -8743,7 +9630,7 @@ function makePaintMaterial(hex, finish) {
     if (m.clearcoat !== undefined) { m.clearcoat = 0.08; m.clearcoatRoughness = 0.55; }
     m.envMapIntensity = 0.38;
   } else if (finish === 'metallic') {
-    m.metalness = 0.55; m.roughness = 0.34;
+    m.metalness = 0.55; m.roughness = low ? 0.26 : 0.34; // v1.13 Step 5 Low gloss
     if (m.clearcoat !== undefined) { m.clearcoat = 0.9; m.clearcoatRoughness = 0.12; }
     m.envMapIntensity = 1.05;
   } else if (finish === 'chameleon') {
@@ -8754,13 +9641,15 @@ function makePaintMaterial(hex, finish) {
     }
     m.envMapIntensity = 1.0;
   } else { // gloss (default)
-    m.metalness = 0.12; m.roughness = 0.36; // v1.12 VS-120
+    // v1.13 Step 5: Low keeps cheap Standard paint (no clearcoat lobe
+    // on the entry phone) with a glossier finish instead.
+    m.metalness = 0.12; m.roughness = low ? 0.25 : 0.36; // v1.12 VS-120
     if (m.clearcoat !== undefined) { m.clearcoat = 1.0; m.clearcoatRoughness = 0.09; }
     // Near-white paint picks up the sky tint through the env map (mint in
     // the forest, pink in the city) and camouflages against snow/desert;
     // a gentler env response + the dark glass/trim/arches around it keep
     // light cars readable. Dark paint needs the env to define its shape.
-    m.envMapIntensity = lum > 0.55 ? 0.38 : lum > 0.25 ? 0.58 : lum > 0.08 ? 0.85 : 1.0; // v1.12 VS-120 white paint keeps modelling
+    m.envMapIntensity = (lum > 0.55 ? 0.38 : lum > 0.25 ? 0.58 : lum > 0.08 ? 0.85 : 1.0) + (low ? 0.14 : 0); // v1.12 VS-120 + v1.13 Step 5 Low gloss lift
   }
   return _ownMat(m);
 }
@@ -8895,21 +9784,13 @@ function styleCarModel(model, car) {
     o.castShadow = true; o.receiveShadow = true;
     if (/^Paint/i.test(name)) {
       o.material = makePaintMaterial(paintHex, car._customFinish);
+      registerPresetMat(o, 'paint', { hex: paintHex, finish: car._customFinish }); // v1.13 Step 4
       paintMats.push(o.material);
       o.userData._cockpitHide = true; // exterior shell hidden in cockpit
     } else if (/^Glass/i.test(name)) {
       const dark = /_Dark$/i.test(name);
-      const m = effectiveQuality() === 'low'
-        ? new THREE.MeshStandardMaterial()
-        : new THREE.MeshPhysicalMaterial({ clearcoat: 1.0, clearcoatRoughness: 0.05 });
-      m.name = 'Glass';
-      m.color.setHex(tint.color);
-      m.roughness = 0.06; m.metalness = 0.0; // v1.11 P4 automotive glass: dielectric, sharp env reflection
-      m.transparent = true;
-      m.opacity = dark ? Math.min(0.9, tint.opacity + 0.22) : tint.opacity;
-      m.envMapIntensity = tint.env;
-      m.side = THREE.DoubleSide;
-      o.material = registerEnvMat(_ownMat(m)); // v1.12 VS-013 glass follows night/weather
+      o.material = registerEnvMat(makeGlassMaterial(tint, dark)); // v1.12 VS-013 glass follows night/weather
+      registerPresetMat(o, 'glass', { tint, dark }); // v1.13 Step 4
       o.castShadow = false; // glass must not darken the interior shadow
       o.userData._cockpitHide = true;
     } else if (/^Screens$/i.test(name)) {
@@ -9027,7 +9908,8 @@ function styleCarModel(model, car) {
   const found = { FL: null, FR: null, RL: null, RR: null };
   for (const k of ['FL', 'FR', 'RL', 'RR']) {
     const w = model.getObjectByName('Wheel_' + k);
-    if (w) { w.rotation.order = 'YXZ'; found[k] = w; }
+    if (w) { w.rotation.order = 'YXZ'; found[k] = w;
+      w.userData._basePos = w.position.clone(); } // v1.13 Step 5 suspension travel
   }
   let sw = null, swQuat = null, radius = 0.3;
   const swNode = model.getObjectByName('Steering_Wheel');
@@ -9235,7 +10117,7 @@ function goBackFrom(state) {
   // and stays on the game-over/result screen; a second Esc goes back.
   const rp = $('replay');
   if (rp && !rp.classList.contains('hidden')) { rp.classList.add('hidden'); return; }
-  if (state === 'onboard') return; // first-run setup: no back to an empty menu
+  if (state === 'onboard' || state === 'splash') return; // first-run setup / tap-to-start: no back to an empty menu
   if (musicCtl) musicCtl.stinger('back'); // R-41: back blip
   if (state === 'paused') { setState('playing'); return; }
   if (state === 'playing') { togglePause(); return; }
@@ -9310,8 +10192,8 @@ function pollGamepad() {
   // Menu A/B stay on buttons 0/1 unless the player remapped pause or
   // camera onto them — then the remap wins and menu nav uses the arrows.
   if (G.state !== 'playing' && G.state !== 'paused' && edge(0) && gm.pause !== 0 && gm.camera !== 0) {
-    const ae = document.activeElement;
-    if (ae && ae.tagName === 'BUTTON') ae.click();
+    if (G.state === 'splash') { userGestured = true; dismissSplash(); } // v1.13 Step 3 gamepad tap-to-start
+    else { const ae = document.activeElement; if (ae && ae.tagName === 'BUTTON') ae.click(); }
   }
   if (G.state !== 'playing' && G.state !== 'paused' && edge(1) && gm.pause !== 1 && gm.camera !== 1) goBackFrom(G.state);
   if (edge(gm.pause ?? 9)) togglePause();
@@ -9388,6 +10270,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL' && (G.state === 'playing' || G.state === 'paused')) toggleHeadlights(); // Phase F: headlights
   // Enter/Space with nothing focused starts a run from the menu (old
   // behaviour); with a button focused the browser activates it natively.
+  if ((e.code === 'Enter' || e.code === 'Space') && G.state === 'splash') { dismissSplash(); return; }
   if ((e.code === 'Enter' || e.code === 'Space') && G.state === 'menu' && document.activeElement === document.body) playHubMode();
   // Space on a focused button: the keydown above is preventDefaulted (it
   // used to scroll), so activate here — otherwise Space would do nothing.
@@ -9632,8 +10515,21 @@ function gearShiftSound() { blip(190, 130, 0.12, 'triangle', 0.045); } // v1.9.1
 // "Tap for sound" prompt.
 function firstGesture() {
   userGestured = true;
-  const p = $('sound-prompt'); if (p) p.classList.add('hidden');
   initAudio();
+}
+// v1.13 Step 3: TAP TO START splash. One tap each launch (the brief's
+// design), instant-responsive: the tap unlocks audio (firstGesture above
+// already fired on pointerdown) and lands on onboard (first run) or the
+// hub. Boot params that mean "go straight there" (mission/mode/shortcut/
+// shot/auto/garage test hooks) skip it — see the boot chain.
+let splashReturn = 'menu';
+let splashShownAt = 0;
+function dismissSplash() {
+  if (G.state !== 'splash') return false;
+  userGestured = true;
+  initAudio();
+  setState(splashReturn);
+  return true;
 }
 addEventListener('pointerdown', firstGesture, { once: true });
 addEventListener('keydown', firstGesture, { once: true });
@@ -9908,20 +10804,20 @@ function updateAudio(dt = 1 / 60) {
     musicCtl.tick(dt, driving ? 'driving' : 'menu', intensity);
   }
   // WD-084 per-map signature layer + WD-096 captions for cues.
-  if (driving || G.state === 'menu') {
+  if (driving || G.state === 'menu' || G.state === 'splash') {
     birdTimer -= dt;
     if (birdTimer <= 0) {
       birdTimer = 5 + Math.random() * 7;
       if (currentMap.id === 'forest') {
         blip(2100, 2700, 0.12, 'sine', 0.026, ambBus);
         setTimeout(() => blip(2400, 3000, 0.1, 'sine', 0.02, ambBus), 140);
-        showCaption('Birds chirp in the trees.');
+        showCaption(t('caption.birds'));
       } else if (currentMap.id === 'city') {
         blip(392, 392, 0.22, 'triangle', 0.016, ambBus); // distant soft horn
-        showCaption('A distant city horn sounds.');
+        showCaption(t('caption.cityHorn'));
       } else if (currentMap.id === 'snow') {
         blip(180, 120, 0.5, 'sine', 0.018, ambBus); // pine creak
-        showCaption('Snowy pines creak softly.');
+        showCaption(t('caption.snowPines'));
       } else if (currentMap.id === 'desert') {
         blip(520, 760, 0.4, 'sine', 0.014, ambBus); // sparse gust sigh
       } else if (currentMap.id === 'highway') {
@@ -10018,15 +10914,25 @@ function refreshResultWeather() {
 // the tip waits for the first Auto encounter) or outside a drive. Pip
 // fronts the card only when Pip tips are on.
 let weatherTipTimer = null;
+let weatherTipRetry = null; // v1.13: pending first-weather tip (tutorial/fast)
 function hideWeatherTip() {
   const el = $('weather-tip'); if (el) el.classList.add('hidden');
   if (weatherTipTimer) { clearTimeout(weatherTipTimer); weatherTipTimer = null; }
+  if (weatherTipRetry) { clearTimeout(weatherTipRetry); weatherTipRetry = null; }
 }
 function maybeShowWeatherTip(type) {
   if (!type || G.state !== 'playing') return false;
   if (save.settings.weatherMode === 'calm') return false;
   save.weatherSeen = save.weatherSeen || {};
   if (save.weatherSeen[type]) return false;
+  // v1.13 Step 1: never stack the teaching card over the tutorial bubble
+  // or at high speed — wait for a calm moment (not marked seen yet, so
+  // the lesson is delayed, never lost).
+  if (tutorialStep >= 0 || G.kmh >= 120) {
+    clearTimeout(weatherTipRetry);
+    weatherTipRetry = setTimeout(() => maybeShowWeatherTip(type), 2000);
+    return false;
+  }
   save.weatherSeen[type] = true;
   persistSave(); // seen is durable at once — a crash cannot re-teach it
   const el = $('weather-tip'); if (!el) return true;
@@ -10206,6 +11112,20 @@ function refreshWeatherChip(force = false) {
 // Lerp every visual value from the map's own day values toward the
 // weather target by director intensity. Called every frame; allocates
 // nothing (preallocated colours above).
+// v1.13 Step 4 (VS-012): live sun/moon direction from todCurrent.
+// stormBlend 1 = full sandstorm = authored day direction exactly.
+const _moonLightCol = new THREE.Color(0x9db8e8);
+function updateSun(stormBlend) {
+  sunNightF = THREE.MathUtils.clamp((1 - todCurrent) / 0.68, 0, 1) * (1 - stormBlend);
+  sunDirAt(SUN_BASE, sunNightF, SUN_DIR);
+  moonDirAt(sunNightF, MOON_DIR);
+  const moonK = THREE.MathUtils.clamp((sunNightF - 0.5) / 0.45, 0, 1);
+  LIGHT_DIR.copy(SUN_DIR).lerp(MOON_DIR, moonK).normalize();
+  if (todDay && todDay.sunColor) sun.color.copy(todDay.sunColor).lerp(_moonLightCol, moonK * 0.85);
+  fill.position.set(-LIGHT_DIR.x * 100, 60, -LIGHT_DIR.z * 100);
+  // Low sun = long shadows = more acne risk; widen normalBias as it sets.
+  sun.shadow.normalBias = shadowNormalBase + THREE.MathUtils.clamp(0.35 - LIGHT_DIR.y, 0, 0.35) * 0.14;
+}
 function applyWeatherVisuals(dt) {
   if (!todDay) return;
   const d = weatherDirector, def = d.def, inten = d.intensity;
@@ -10220,8 +11140,22 @@ function applyWeatherVisuals(dt) {
   // the sky darkens toward the weather colour before it arrives.
   const front = (def && d.phase === 'warning' && d.type !== 'sandstorm')
     ? d.warningProgress : 0;
-  scene.fog.near = fogNear;
+  // v1.13 Step 6: fog blend follows the weather type (never sandstorm:
+  // target 0, snapped exact at full storm). dt=0 is a map switch: snap.
+  const FOG_BLEND = { fog: 1, mist: 1, fogbank: 0.9, rain: 0.65, avalanche: 0.55,
+    fireflies: 0.5, snowfall: 0.45, heathaze: 0.25, dustdevil: 0.25, sandstorm: 0 };
+  fogBlendTarget = def ? (FOG_BLEND[d.type] || 0) * Math.max(inten, front * 0.5) : 0;
+  if (!(dt > 0)) fogBlend = fogBlendTarget;
+  else {
+    fogBlend += (fogBlendTarget - fogBlend) * Math.min(1, dt * 1.4);
+    if (Math.abs(fogBlendTarget - fogBlend) < 0.002) fogBlend = fogBlendTarget;
+  }
+  if (d.type === 'sandstorm' && inten >= 0.99) fogBlend = 0; // storm exact
+  scene.fog.near = Math.round(fogNear) + fogBlend * 0.01; // blend rides the fraction (see fog chunks)
   scene.fog.far = Math.max(70, fogFar); // fairness floor, always
+  // Distance haze: the sky horizon band thickens with the fog blend so
+  // scenery melts into the sky; blend 0 keeps the per-map base exact.
+  skyMat.uniforms.haze.value = Math.min(0.85, skyHazeBase + fogBlend * 0.38 * (1 - skyHazeBase));
   _wxBaseCol.copy(todDay.fog).lerp(nightSky().fog, night);
   if (def) _wxBaseCol.lerp(_wxTmpCol.set(def.fogColor), inten);
   scene.fog.color.copy(_wxBaseCol);
@@ -10233,6 +11167,11 @@ function applyWeatherVisuals(dt) {
   // exact pre-v1.11 Low values (fill 0, +3% exposure) — untouched.
   const lowQ = effectiveQuality() === 'low';
   const storm = d.type === 'sandstorm';
+  // v1.13 Step 4 (VS-012): move the sun with the day/night cycle. The
+  // sandstorm is exempt: as it ramps in the sun eases back to the map's
+  // authored direction, so the full-storm look is exactly the old one.
+  updateSun(storm ? Math.max(inten, d.warningProgress || 0) : 0);
+  updateEnvBucket(storm);
   const lg = lowQ && !storm ? (LOW_GRADE[currentMap.id] || LOW_GRADE.city) : null;
   sun.intensity = todDay.sunI * (0.3 + 0.7 * todCurrent) * sunScale * (lg ? lg.sun : 1);
   hemi.intensity = todDay.hemiI * (0.35 + 0.65 * todCurrent) * (1 + (sunScale - 1) * 0.5) * (lg ? lg.hemi : 1);
@@ -10248,6 +11187,10 @@ function applyWeatherVisuals(dt) {
     landmarkBasicMat.color.setScalar((0.22 + 0.78 * todCurrent) * (1 - 0.3 * inten)); // v1.12 landmarks dim at night
   }
   contactMat.uniforms.uNight.value = 0.55 + 0.45 * todCurrent; // v1.11 contact AO eases at night
+  // v1.13 Step 6: shafts glow through mist/fog (light in the vapour)
+  // but still fade under rain and at night.
+  const shaftWx = (d.type === 'mist' || d.type === 'fog') ? 1 - 0.2 * inten : 1 - 0.6 * inten;
+  shaftMat.opacity = shaftBase * (0.2 + 0.8 * todCurrent) * shaftWx;
   // Sky colours + sun disc.
   const skyMix = Math.max(inten, front * 0.7) * 0.55; // WD-101 front darkening
   skyMat.uniforms.top.value.copy(todDay.top).lerp(nightSky().top, night);
@@ -10263,17 +11206,20 @@ function applyWeatherVisuals(dt) {
   skyMat.uniforms.night.value = night * (1 - 0.8 * inten); // v1.10 stars hide under weather
   // Task F: fog colour blends toward the horizon colour so distant
   // scenery melts into the sky instead of ending in a fog-colour band.
-  scene.fog.color.lerp(skyMat.uniforms.hor.value, storm ? 0.8 : 0.5); // v1.12 VS-103: 0.8 cream horizon washed landmarks beige; sandstorm exact
+  scene.fog.color.lerp(skyMat.uniforms.hor.value, storm ? 0.8 : 0.5 + 0.14 * fogBlend); // v1.12 VS-103 + v1.13 Step 6 sky-tinted fog; sandstorm exact 0.8
   // Task F sun glow sprite follows the sun direction + weather disc.
   sunGlow.position.set(G.x + SUN_DIR.x * 620, G.roadY + SUN_DIR.y * 620, SUN_DIR.z * 620);
   sunGlow.material.color.copy(sun.color);
   // v1.8: 0.55 -> 0.34 base, and high midday suns (desert/forest/highway)
   // get a much fainter halo than the low city sunset — no white sky blob.
   const glowElev = Math.max(0.35, Math.min(1, 1.15 - SUN_DIR.y));
-  sunGlow.material.opacity = 0.19 * glowElev * skyMat.uniforms.sunDisc.value * (0.3 + 0.7 * todCurrent); // v1.12 VS-017 one sun, not three
+  sunGlow.material.opacity = 0.19 * glowElev * skyMat.uniforms.sunDisc.value * (0.3 + 0.7 * todCurrent) * THREE.MathUtils.smoothstep(SUN_DIR.y, -0.06, 0.1); // v1.12 VS-017 one sun; v1.13 Step 4 glow sets with the sun
   // v1.8: clouds fade at night and under heavy weather; grade vignette
   // deepens slightly at night. Value-only writes, no allocation.
   cloudMat.uniforms.opacity.value = cloudBase * (0.35 + 0.65 * todCurrent) * (1 - 0.55 * inten) * (1 + 0.9 * front); // WD-101 clouds gather
+  // v1.13 Step 4: clouds catch warm light at dusk, cool off at night.
+  cloudMat.uniforms.sunWarm.value = storm ? 0 : Math.sin(Math.min(1, sunNightF) * Math.PI) * 0.34 * (1 - inten * 0.7);
+  if (todDay.sunColor) cloudMat.uniforms.sunTint.value.copy(todDay.sunColor);
   // v1.11 moving clouds: slow drift, faster under weather fronts; frozen
   // in a sandstorm (untouched) and under Reduce Motion.
   if (!storm && !save.settings.reduceMotion) {
@@ -10292,10 +11238,20 @@ function applyWeatherVisuals(dt) {
   // sitting at one flat sunset value. Value writes only.
   // v1.11 tasteful night: windows/neon/lamps glow, they do not blow out.
   if (FACADE_ATLAS.mat) FACADE_ATLAS.mat.emissiveIntensity = (lowQ ? 0.34 : 0.26) + 0.72 * night; // v1.12 VS-004/175 Low window lift, capped
+  // v1.13 Step 6 retroreflective markings: gentle night/rain lift,
+  // exactly 0 by day and in a sandstorm (storm look untouched).
+  roadMat.emissiveIntensity = storm ? 0 : 0.2 * night + 0.12 * roadWetIntensity * (0.4 + 0.6 * night);
   if (NEON_ATLAS.mat) NEON_ATLAS.mat.color.setScalar((lowQ ? 1.9 : 1.75) + 0.7 * night); // v1.12 VS-004 Low neon readable, no blowout
   bulbMat.emissiveIntensity = 1.5 + 1.1 * night;
+  // v1.13 Step 4: pooled real streetlights (Medium+ city only; Low keeps
+  // the fake glow/pool). Intensity follows darkness; positions follow the
+  // nearest lamps in syncCityInstances().
+  if (lampLightsOn) {
+    const lampI = 16 * Math.pow(Math.min(1, (1 - todCurrent) / 0.68), 1.2) * (1 + 0.3 * roadWetIntensity);
+    for (const l of lampLights) l.intensity = lampI;
+  }
   lampGlowMat.opacity = 0.02 + 0.42 * night; // VS-044 daylight glow nearly off
-  poolMat.opacity = Math.min(0.52, (0.015 + 0.26 * night) * (1 + 1.05 * roadWetIntensity)); // VS-044/SY-075 daylight pools off // v1.11 P5 wet pools stretch, capped
+  poolMat.opacity = Math.min(0.52, (0.015 + 0.26 * night) * (1 + 1.05 * roadWetIntensity)) * (lampLightsOn ? 0.55 : 1); // VS-044 daylight pools off; v1.13 Step 4 real lamp lights carry Medium+ city, fake pool softens
   skylineMesh.material.color.setRGB(1 - 0.42 * night, 1 - 0.48 * night, 1 - 0.32 * night);
   for (const m of billboardMatCache.values()) m.emissiveIntensity = 0.15 + 0.42 * night; // v1.11
   if (currentMap.id === 'city') {
@@ -10325,7 +11281,7 @@ function applyWeatherVisuals(dt) {
   // exposure, slow pulses, off under Reduce Motion and Calm.
   if (d.type === 'rain' && inten > 0.55 && !save.settings.reduceMotion && save.settings.weatherMode !== 'calm') {
     _lightningT -= dt;
-    if (_lightningT <= 0) { _lightningT = 13 + Math.random() * 15; _lightningPulse = 0.9; setTimeout(thunderSound, 700); showCaption('Distant thunder rumbles.'); } // WD-016/096 flash, then rumble
+    if (_lightningT <= 0) { _lightningT = 13 + Math.random() * 15; _lightningPulse = 0.9; setTimeout(thunderSound, 700); showCaption(t('caption.thunder')); } // WD-016/096 flash, then rumble
   }
   if (_lightningPulse > 0) {
     _lightningPulse = Math.max(0, _lightningPulse - dt);
@@ -10359,7 +11315,7 @@ function applyWeatherVisuals(dt) {
   wxPoints.visible = wxOn && save.settings.particles !== 'off';
   if (wxOn) {
     wxMat.color.set(wxKind === 'snow' ? 0xffffff : wxKind === 'mist' ? 0xe4ecec : 0xe8c890);
-    wxMat.size = wxKind === 'snow' ? 0.38 : wxKind === 'mist' ? 2.6 : 0.6; // v1.12 VS-084 smaller flakes (storm dust size untouched)
+    wxMat.size = wxKind === 'snow' ? 0.38 : wxKind === 'mist' ? (lowQ ? 2.4 : 3.3) : 0.6; // v1.12 VS-084; v1.13 Step 6 larger softer mist patches (Low fill-capped, storm dust untouched)
     const frac = Math.min(1, (def.particleMul / (wxKind === 'snow' ? 2.5 : wxKind === 'mist' ? 1.2 : 3))) * inten;
     wxDrawn = Math.floor(WX_N * Math.max(0.05, frac) * particleQualityFactor() *
       (save.settings.reduceMotion && d.type !== 'sandstorm' ? 0.55 : 1)); // WD-027
@@ -10444,7 +11400,7 @@ function updateWeatherDirector(dt) {
     noteWeatherStarted(d.type);
     maybeShowWeatherTip(d.type);
     hideWeatherBanner();
-    if (d.type === 'rain' && Math.random() < 0.4) { setTimeout(thunderSound, 800); showCaption('Distant thunder rumbles.'); } // WD-016 sometimes
+    if (d.type === 'rain' && Math.random() < 0.4) { setTimeout(thunderSound, 800); showCaption(t('caption.thunder')); } // WD-016 sometimes
     if (d.type === 'avalanche') {
       for (let i = 0; i < 4; i++) { const bz = rnd(-80, -30); burstAt(rnd(-4, 4), roadHeightAtZ(bz) + rnd(2, 5), bz, 0xffffff, 30, { gravity: 2.2, spread: 0.55, life: 1.8 }); }
       blip(120, 55, 0.6, 'sine', 0.2); vibrate(60);
@@ -10478,7 +11434,7 @@ function updateWeatherDirector(dt) {
       const bonus = d.bonusPending; d.bonusPending = 0;
       earnRunCoins(bonus, 'storm');
       popup(t('wx.clearedCoins', { what: wxCleared(d.clearedType), n: bonus }), true); // WD-028
-      showCaption(`${wxCleared(d.clearedType)} Plus ${bonus} coins.`);
+      showCaption(t('caption.weatherBonus', { cleared: wxCleared(d.clearedType), n: bonus }));
       blip(700, 1400, 0.25, 'sine', 0.12);
     }
   }
@@ -10486,15 +11442,17 @@ function updateWeatherDirector(dt) {
   applyWeatherVisuals(dt);
   if (d.justWarned || d.justStarted || d.justEnded || G.frame % 10 === 0) refreshWeatherChip();
 }
+const _surfScratch = { kind: 'asphalt', grip: 1 }; // v1.13 Step 2: no per-step object
+const ROAD_OF_LOOSE = { sand: 'desertroad', ice: 'snowroad', dirt: 'forestroad' };
+function _surf(kind, grip) { _surfScratch.kind = kind; _surfScratch.grip = grip; return _surfScratch; }
 function currentSurface() {
-  if (surfaceOverride) return { kind: surfaceOverride, grip: SURFACE_GRIP[surfaceOverride] };
+  if (surfaceOverride) return _surf(surfaceOverride, SURFACE_GRIP[surfaceOverride]);
   let seg = null;
   for (const s of segments) if (Math.abs(s.position.z) <= SEG_LEN / 2) { seg = s; break; }
-  if (!seg) return { kind: 'asphalt', grip: 1 };
+  if (!seg) return _surf('asphalt', 1);
   let kind = seg.userData.surface || 'asphalt';
   // Loose patches only count when the car is actually on the patch
   // (x within its bounds) — otherwise it's the map's normal road.
-  const ROAD_OF_LOOSE = { sand: 'desertroad', ice: 'snowroad', dirt: 'forestroad' };
   // GP-026: the player (z=0) must be within the patch's segment-local z
   // bounds as well as its x bounds.
   const localZ = -seg.position.z;
@@ -10505,7 +11463,7 @@ function currentSurface() {
   // v1.9.0 drift events: warned sand/snow drift grip while actually on
   // it (never Free Drive/Calm — worldSurfaceOverride enforces that).
   const drift = (typeof worldSurfaceOverride === 'function') ? worldSurfaceOverride() : null;
-  if (drift && !onLoosePatch) return drift;
+  if (drift && !onLoosePatch) return _surf(drift.kind, drift.grip);
   // Weather Director: a live event imposes its surface on road kinds
   // (rain -> wet 0.82, sandstorm -> sand 0.65, fog bank -> packedSnow
   // 0.6), blended in by intensity so grip eases with the visuals.
@@ -10515,19 +11473,19 @@ function currentSurface() {
   // WD-021: on a loose patch in weather, take the BETTER grip (no
   // double penalty), keeping the patch kind for effects/sound.
   if (wxSurface && onLoosePatch && G.mode !== 'freedrive') {
-    return { kind, grip: Math.max(baseGrip, weatherDirector.effectiveGrip(1)) };
+    return _surf(kind, Math.max(baseGrip, weatherDirector.effectiveGrip(1)));
   }
   if (wxSurface && !onLoosePatch && G.mode !== 'freedrive') {
     const grip = weatherDirector.effectiveGrip(baseGrip);
     // GP-038: kind follows the weather surface for the whole event (grip
     // still blends by intensity) — effects/sound no longer flip mid-ramp.
-    return { kind: wxSurface, grip };
+    return _surf(wxSurface, grip);
   }
-  if (roadWet && kind === 'asphalt' && G.mode !== 'freedrive') return { kind: 'wet', grip: SURFACE_GRIP.wet };
+  if (roadWet && kind === 'asphalt' && G.mode !== 'freedrive') return _surf('wet', SURFACE_GRIP.wet);
   // GP-090: Free Drive is "relax, no pressure" — loose patches still read
   // as their surface but grip never drops below a gentle floor.
-  if (G.mode === 'freedrive') return { kind, grip: Math.max(baseGrip, 0.85) };
-  return { kind, grip: baseGrip };
+  if (G.mode === 'freedrive') return _surf(kind, Math.max(baseGrip, 0.85));
+  return _surf(kind, baseGrip);
 }
 function surfaceFactor(surf) {
   const g = surf.grip;
@@ -10696,9 +11654,81 @@ function showCaption(text) {
   if (!save.settings.subtitles) return;
   const el = $('sound-captions'); if (!el) return;
   el.textContent = text; el.classList.remove('hidden');
+  layoutNotificationStrip(); // v1.13: top-strip caption, stacked clear
   clearTimeout(captionTimer);
-  captionTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  captionTimer = setTimeout(() => { el.classList.add('hidden'); layoutNotificationStrip(); }, 2200);
 }
+// ---- v1.13 Step 1: notification safe-zone strip -------------------------
+// ONE top-edge strip for everything that can appear while driving:
+// event banner, toast, score popups, subtitle caption, tutorial bubble,
+// weather tip. CSS gives each a base lane (event/weather left, the rest
+// centred; phone toast right of the event lane); this arbiter then stacks
+// any that would overlap each other — or the objective/weather/speed/
+// mission chips — vertically with a 6 px gap. Nothing centre-screen,
+// nothing over the road centre, one toast at a time (js/ui.js queue),
+// pointer-events none except SKIP / Got-it buttons.
+const NOTIF_STRIP_IDS = ['hud-event', 'ach-toast', 'popup-layer', 'sound-captions', 'tutorial', 'weather-tip'];
+const NOTIF_OBSTACLE_IDS = ['hud-objective', 'hud-weather', 'hud-hill', 'hud-speed', 'hud-mission'];
+let _notifLayoutQueued = false;
+function layoutNotificationStrip() {
+  if (_notifLayoutQueued) return;
+  _notifLayoutQueued = true;
+  requestAnimationFrame(() => {
+    _notifLayoutQueued = false;
+    const placed = []; // {left,right,top,bottom} already-reserved rects
+    for (const id of NOTIF_OBSTACLE_IDS) {
+      const el = $(id);
+      if (!el || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (parseFloat(getComputedStyle(el).opacity) < 0.05) continue; // faded objective
+      placed.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    for (const id of NOTIF_STRIP_IDS) {
+      const el = $(id);
+      if (!el) continue;
+      el.style.top = ''; // back to the CSS base lane, then measure
+      if (el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      let top = r.top;
+      // Stack below anything horizontally overlapping (repeat: pushing
+      // down can meet the next reserved rect).
+      for (let pass = 0; pass < 8; pass++) {
+        let moved = false;
+        for (const o of placed) {
+          const overlapX = r.left < o.right - 2 && o.left < r.right - 2;
+          const overlapY = top < o.bottom + 6 && o.top < top + r.height + 6;
+          if (overlapX && overlapY) { top = o.bottom + 6; moved = true; }
+        }
+        if (!moved) break;
+      }
+      if (Math.abs(top - r.top) > 0.5) el.style.top = Math.round(top) + 'px';
+      placed.push({ left: r.left, right: r.right, top, bottom: top + r.height });
+    }
+  });
+}
+(function initNotificationStrip() {
+  // Re-stack whenever strip content/visibility changes (class + children,
+  // never style — our own top writes must not retrigger this).
+  const obs = new MutationObserver(layoutNotificationStrip);
+  for (const id of [...NOTIF_STRIP_IDS, ...NOTIF_OBSTACLE_IDS]) {
+    const el = $(id);
+    if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'], childList: true, subtree: id === 'ach-toast' || id === 'popup-layer' });
+  }
+  addEventListener('resize', layoutNotificationStrip);
+  layoutNotificationStrip();
+})();
+// v1.13 Step 1: high-speed toast policy (js/ui.js queue asks before
+// showing). Long/non-critical messages wait for a slowdown or the
+// results screen; short feedback still shows, just briefer. Achievement
+// toasts (deferrable) never read out at driving speed.
+setToastPolicy((text, item) => {
+  if (G.state !== 'playing') return 'show';
+  if (item.deferrable && G.kmh >= 60) return 'defer';
+  if (G.kmh >= 120) return (item.deferrable || text.length > 70) ? 'defer' : 'short';
+  return 'show';
+});
 // Phase F: drift (handbrake = hold Shift, or the DRIFT touch button).
 // While drifting the score grows with speed; releasing the handbrake
 // banks it into run coins (50 pts = 1 coin). Crashing while drifting
@@ -10932,11 +11962,11 @@ function worldSound(kind) {
   if (kind === 'horn') { blip(330, 330, 0.16, 'triangle', 0.05); setTimeout(() => blip(440, 440, 0.18, 'triangle', 0.05), 170); }
   else if (kind === 'warning') { blip(520, 520, 0.15, 'sine', 0.09); setTimeout(() => blip(660, 660, 0.2, 'sine', 0.09), 180); }
   else if (kind === 'chime') { blip(880, 1320, 0.22, 'sine', 0.08); }
-  else if (kind === 'deer') { blip(620, 480, 0.18, 'sine', 0.035, ambBus); showCaption('A deer snorts softly.'); }
-  else if (kind === 'goat') { blip(740, 620, 0.14, 'triangle', 0.03, ambBus); setTimeout(() => blip(780, 640, 0.12, 'triangle', 0.026, ambBus), 160); showCaption('A goat bleats.'); }
-  else if (kind === 'sheep') { blip(560, 470, 0.2, 'triangle', 0.03, ambBus); setTimeout(() => blip(1180, 1180, 0.12, 'sine', 0.02, ambBus), 120); showCaption('Sheep bells tinkle.'); }
-  else if (kind === 'camel') { blip(220, 170, 0.35, 'sine', 0.04, ambBus); showCaption('A camel grumbles softly.'); }
-  else if (kind === 'pigeon') { blip(900, 700, 0.1, 'sine', 0.025, ambBus); setTimeout(() => blip(950, 720, 0.1, 'sine', 0.022, ambBus), 130); showCaption('Pigeons flutter up.'); }
+  else if (kind === 'deer') { blip(620, 480, 0.18, 'sine', 0.035, ambBus); showCaption(t('caption.deer')); }
+  else if (kind === 'goat') { blip(740, 620, 0.14, 'triangle', 0.03, ambBus); setTimeout(() => blip(780, 640, 0.12, 'triangle', 0.026, ambBus), 160); showCaption(t('caption.goat')); }
+  else if (kind === 'sheep') { blip(560, 470, 0.2, 'triangle', 0.03, ambBus); setTimeout(() => blip(1180, 1180, 0.12, 'sine', 0.02, ambBus), 120); showCaption(t('caption.sheep')); }
+  else if (kind === 'camel') { blip(220, 170, 0.35, 'sine', 0.04, ambBus); showCaption(t('caption.camel')); }
+  else if (kind === 'pigeon') { blip(900, 700, 0.1, 'sine', 0.025, ambBus); setTimeout(() => blip(950, 720, 0.1, 'sine', 0.022, ambBus), 130); showCaption(t('caption.pigeons')); }
   else if (kind === 'creak') { blip(160, 90, 0.7, 'triangle', 0.05, ambBus); }
   else if (kind === 'nature') { blip(2100, 2600, 0.11, 'sine', 0.035, ambBus); setTimeout(() => blip(2400, 2900, 0.1, 'sine', 0.03, ambBus), 140); }
   else blip(1050, 1500, 0.2, 'sine', 0.055); // sparkle
@@ -11625,7 +12655,7 @@ function updateCrossing(a, dt, rm) {
       c.rewarded = true;
       earnRunCoins(5, 'other');
       showToast(t('world.slowedCoins'));
-      showCaption('Kind driving! Plus 5 coins.');
+      showCaption(t('caption.kindDriving'));
       worldSound('chime');
     }
   }
@@ -11726,7 +12756,7 @@ function updateFallingTree(a, dt, rm) {
   let angle = 0;
   if (t < 1.3) { // creak + lean (warning made visible)
     angle = 0.05 + Math.sin(t * 22) * 0.008 * rm + t * 0.03;
-    if (!tr.creaked && t > 0.3) { tr.creaked = true; worldSound('creak'); showCaption('A tree is creaking…'); }
+    if (!tr.creaked && t > 0.3) { tr.creaked = true; worldSound('creak'); showCaption(t('caption.treeCreak')); }
   } else if (t < 2.7) { // fall, accelerating, predictable zone
     const f = (t - 1.3) / 1.4;
     angle = 0.09 + (1.34 - 0.09) * f * f;
@@ -11739,7 +12769,7 @@ function updateFallingTree(a, dt, rm) {
         { gravity: 3.5, spread: 0.8, life: 1.6 });
       burstAt(lx, roadHeightAtZ(a.z) + 0.4, a.z, 0x9a8464, 10, { gravity: 2, spread: 0.6, life: 1.8 });
       blip(90, 48, 0.5, 'sine', 0.14); vibrate(50);
-      showCaption('The tree fell on the shoulder — centre is free!');
+      showCaption(t('caption.treeFell'));
     }
   }
   tr.pivot.rotation.z = a.side * angle;
@@ -11750,7 +12780,7 @@ function updateFallingTree(a, dt, rm) {
     if (G.mode !== 'freedrive') { G.speedMs *= 0.97; G.kmh = G.speedMs * 3.6; }
     burstAt(G.x, G.roadY + 0.8, 0, 0x5e8a42, 12, { gravity: 3, spread: 0.7, life: 1.4 });
     popup(t('world.leaves'), true);
-    showCaption('You brushed the fallen tree — no harm done.');
+    showCaption(t('caption.brushedTree'));
   }
 }
 // Ambient life (WD-066/067): city sidewalk walkers + distant birds on
@@ -11775,7 +12805,7 @@ let birdFlockT = 0;
 function updateAmbientLife(dt, dz) {
   const low = effectiveQuality() === 'low';
   const rm = save.settings.reduceMotion ? 0.3 : 1;
-  const cityLife = currentMap.id === 'city' && (G.state === 'playing' || G.state === 'menu');
+  const cityLife = currentMap.id === 'city' && (G.state === 'playing' || G.state === 'menu' || G.state === 'splash');
   for (let i = 0; i < ambientWalkers.length; i++) {
     const w = ambientWalkers[i];
     const show = cityLife && (!low || i < 2);
@@ -11983,7 +13013,7 @@ function updateWorldActors(dt, dz) {
         G.speedMs *= 0.985; G.kmh = G.speedMs * 3.6;
         burstAt(c.position.x, G.roadY + 0.5, 0, 0xe86a1c, low ? 4 : 8);
         popup(t('world.cone'), true);
-        showCaption('You tipped a cone — no harm done.');
+        showCaption(t('caption.tippedCone'));
         worldSound('sparkle');
       }
     }
@@ -11993,7 +13023,7 @@ function updateWorldActors(dt, dz) {
       if (G.mode !== 'freedrive') { G.speedMs *= 0.96; G.kmh = G.speedMs * 3.6; }
       burstAt(G.x, G.roadY + 0.5, 0, 0x5e8a42, low ? 5 : 10);
       popup(t('world.leaves'), true);
-      showCaption('You brushed the branch — centre lane was free.');
+      showCaption(t('caption.brushedBranch'));
     }
     // WD-037/106: barrier is a soft bump (slow + dust), never a crash
     // and never pass-through.
@@ -12003,7 +13033,7 @@ function updateWorldActors(dt, dz) {
       if (G.mode !== 'freedrive') { G.speedMs *= 0.82; G.kmh = G.speedMs * 3.6; }
       burstAt(G.x, G.roadY + 0.6, 0, 0xe86a1c, low ? 5 : 10);
       popup(t('world.barrier'), true);
-      showCaption('You bumped the barrier — centre lane was free.');
+      showCaption(t('caption.bumpedBarrier'));
       blip(140, 80, 0.25, 'triangle', 0.08); vibrate(40);
     }
     placeActor(a, dt);
@@ -12356,25 +13386,25 @@ function worldHonk() {
   if (a && a.cross) {
     a.cross.honkBoost = 2.5;
     popup(t('world.hurry'), true);
-    showCaption('You honked gently — they hurry safely across.');
+    showCaption(t('caption.honkGentle'));
     return true;
   }
   if (eventActive.type === 'wave' || eventActive.type === 'citywalkers' || eventActive.type === 'market') {
     popup(t('world.waved'), true);
-    showCaption('You honked — everyone waved back!');
+    showCaption(t('caption.honkWave'));
     burstAt(G.x, G.roadY + 1.2, -6, 0xffc93c, 10);
     return true;
   }
   if (['goats', 'sheep', 'camel', 'fox', 'deer'].includes(eventActive.type)) {
     popup(t('world.lookedUp'), true);
-    showCaption('You honked — the animals looked up.');
+    showCaption(t('caption.honkAnimals'));
     worldSound(EVENT_DEFS[eventActive.type].sound);
     return true;
   }
   // Traffic hazard-flash reply.
   let flashed = false;
   for (const t of trafficPool) if (t.active && Math.abs(t.z) < 70) { t._brakeLevel = 1; flashed = true; }
-  if (flashed) { showCaption('Traffic flashed its lights back.'); return true; }
+  if (flashed) { showCaption(t('caption.flashBack')); return true; }
   return false;
 }
 
@@ -12398,18 +13428,18 @@ function handleCrash() {
   if (PU.shield > 0) {
     PU.shield = 0; G.invuln = 2.5; refreshPowerupHud();
     popup(t('world.shieldSaved'));
-    showCaption('Shield absorbed the crash!');
+    showCaption(t('caption.shieldCrash'));
     blip(500, 1500, 0.3, 'sine', 0.15); vibrate(80);
     return 'absorbed';
   }
   if (REPAIR_COUNT > 0) {
     REPAIR_COUNT--; G.invuln = 2.5; refreshPowerupHud();
     popup(t('world.repairSaved'));
-    showCaption('Repair Token absorbed the crash!');
+    showCaption(t('caption.repairCrash'));
     blip(500, 1500, 0.3, 'sine', 0.15); vibrate(80);
     return 'absorbed';
   }
-  showCaption('Crash!');
+  showCaption(t('caption.crash'));
   return 'fatal';
 }
 function reviveCostNow() { return KIDS.reviveCost(G.distance); }
@@ -12457,7 +13487,9 @@ function startTutorial() {
   tutorialStep = 0; TUT._braked = false;
   $('tutorial').classList.remove('hidden');
   updateTutorialBubble();
-  showToast(t('tut.start'));
+  // v1.13 Step 1: no extra 'tut.start' toast — the bubble IS the message
+  // (the double message crowded the strip on the very first drive).
+  layoutNotificationStrip();
 }
 function updateTutorialBubble() {
   if (tutorialStep < 0 || tutorialStep >= TUT_STEPS.length) { $('tutorial').classList.add('hidden'); return; }
@@ -12479,6 +13511,7 @@ function advanceTutorial() {
 }
 function endTutorial(done) {
   tutorialStep = -1; $('tutorial').classList.add('hidden');
+  layoutNotificationStrip();
   if (done) { save.tutorialDone = true; persistSave(); showToast(t('tut.done')); }
 }
 // --- XP / results (R-22/R-27) ---
@@ -12570,6 +13603,7 @@ function finishRunRewards() {
   persistSave();
 }
 function showBreakReminderIfDue() {
+  if (G.state === 'playing') return; // v1.13: modal popups are menus/results only
   if (save.settings.breakReminder && playMinutesAcc >= 30 && !breakShown) {
     breakShown = true; playMinutesAcc = 0;
     $('break-reminder').classList.remove('hidden');
@@ -12681,8 +13715,9 @@ function applyCustomParts(model, car) {
     const mat = makePaintMaterial(car._customPaint !== undefined ? car._customPaint : car.paint, car._customFinish);
     const wing = new THREE.Mesh(_ownGeo(new THREE.BoxGeometry(car.width * 0.85, 0.05, 0.38)), mat);
     wing.castShadow = true; g.add(wing);
+    registerPresetMat(wing, 'paint', { hex: car._customPaint !== undefined ? car._customPaint : car.paint, finish: car._customFinish }); // v1.13 Step 4
     const supGeo = _ownGeo(new THREE.BoxGeometry(0.07, 0.16, 0.07));
-    for (const sx of [-car.width * 0.3, car.width * 0.3]) { const s = new THREE.Mesh(supGeo, mat); s.position.set(sx, -0.1, 0); g.add(s); }
+    for (const sx of [-car.width * 0.3, car.width * 0.3]) { const s = new THREE.Mesh(supGeo, mat); s.position.set(sx, -0.1, 0); g.add(s); registerPresetMat(s, 'paint', { hex: car._customPaint !== undefined ? car._customPaint : car.paint, finish: car._customFinish }); }
     g.position.set(0, car.height * 0.94, -(car.length / 2) + 0.18);
     model.add(g);
   }
@@ -12759,7 +13794,19 @@ function refreshCockpitVisibility() {
   clusterPlane.visible = hide;
   setBakedClusterVisible(!hide);
   document.body.classList.toggle('cockpit-view', hide);
-  mirrorGroup.visible = hide; // Phase A (A5): real rear-view mirror
+  // v1.13 Step 1: the touch-wheel fade follows the camera HERE (every
+  // refresh), not only in setState() — switching to cockpit mid-drive
+  // (C key / HUD button) used to leave the touch wheel fully opaque
+  // duplicating the 3D wheel, and switching back stayed faded.
+  document.body.classList.toggle('cockpit-cam', hide);
+  // v1.13 Step 1 (brief): real rear-view mirror on Medium+, OFF on Low
+  // (the entry phone keeps every frame for the road; the baked mirror
+  // case stays hidden so no dark slab floats in its place).
+  let mq = 'high';
+  try { mq = effectiveQuality(); } catch (e) { /* boot order: treat as Medium+ */ }
+  const wantMirror = hide && mq !== 'low';
+  if (wantMirror && !mirrorGroup.visible) mirrorForce = true; // no stale frame
+  mirrorGroup.visible = wantMirror;
   if (hide) drawCluster(true);
 }
 function refreshCameraButton() {
@@ -12801,12 +13848,15 @@ const QUALITY_LEVELS = ['low', 'medium', 'high', 'ultra']; // v1.9.0 ladder
 const QUALITY_PROFILE = {
   // v1.9.2 Low rebalance: DPR cap 1.25 -> 1.4 and a 360 m fog/draw cap,
   // paid for by thinner particles, no fill light and no grade pass.
-  // Entry-phone default (75% resScale) starts at 1.05x CSS px instead
+  // Entry-phone default (85% resScale) starts at 1.19x CSS px instead
   // of 0.9375x, and DRS can no longer crush it to ~0.66x (see dynSample).
-  low:    { dprCap: 1.4,  shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 6, fogFarCap: 360 },
-  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.22, particles: 0.7,  mirror: 3, fogFarCap: Infinity },
-  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.3, particles: 1,    mirror: 2, fogFarCap: Infinity },
-  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.36, particles: 1,    mirror: 2, fogFarCap: Infinity },
+  low:    { dprCap: 1.4,  shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 0, fogFarCap: 360 }, // v1.13 mirror: 0 = off on Low (brief), else refresh interval
+  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.2,  particles: 0.7,  mirror: 3, fogFarCap: Infinity },
+  high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.28, particles: 1,    mirror: 2, fogFarCap: Infinity },
+  // v1.13 Step 4: Ultra is a real step up, not High+ — 4096 shadows on
+  // desktop-class devices (applyGraphics; mobile-cap devices stay 2048),
+  // AO pass, denser particles/rain/splashes, optional 125% supersample.
+  ultra:  { dprCap: 2,    shadowSize: 2048, shadowExtent: 75, bloom: 0.34, particles: 1.25, mirror: 2, fogFarCap: Infinity },
 };
 function qualityProfile(q) { return QUALITY_PROFILE[q] || QUALITY_PROFILE.high; }
 // v1.9.2: Low caps clear-weather fog far at 360 m (Desert/Snow/Highway
@@ -12845,10 +13895,10 @@ function dynSample(rawDt) {
   }
   const now = performance.now();
   if (!dynStartAt) dynStartAt = now;
-  if (now - dynStartAt < 3000 || !(rawDt > 0)) return; // boot warm-up
+  if (now - dynStartAt < 1500 || !(rawDt > 0)) return; // v1.13 Step 2: shorter warm-up (was 3000)
   dynSumMs += Math.min(rawDt, 0.25) * 1000;
   dynWindowMs += Math.min(rawDt, 1) * 1000;
-  if (++dynFrames < 45 && dynWindowMs < 1500) return;
+  if (++dynFrames < 30 && dynWindowMs < 1000) return; // v1.13 Step 2: faster window
   dynAvgMs = dynSumMs / dynFrames;
   dynSumMs = 0; dynFrames = 0; dynWindowMs = 0;
   if (now < dynCooldownUntil) return;
@@ -12868,12 +13918,16 @@ function dynSample(rawDt) {
   if (dynScale < dynFloor) { // quality dropped to Low mid-drive
     dynScale = dynFloor; dynCooldownUntil = now + 2500; applyGraphics(); return;
   }
-  // v1.12 VS-009: 2.5% steps + 4 s cooldown + 6 good windows — resolution
+  // v1.12 VS-009: small steps + cooldown + 6 good windows — resolution
   // changes are near-invisible instead of a visible blur/sharpen pump.
+  // v1.13 Step 2: relief is faster (2.5 s down-cooldown, 5% step only
+  // when severely slow >1.6x threshold) so full Low relief lands in
+  // ~7 s instead of ~24 s; recovery UP is unchanged (anti-pumping).
   if (now < adaptiveWarmUntil) return; // SY-082 preset just changed: let it settle before DRS also reacts
   if (dynAvgMs > dynDownMs && dynScale > dynFloor) {
-    dynScale = Math.max(dynFloor, Math.round((dynScale - 0.025) * 1000) / 1000);
-    dynGoodWindows = 0; dynCooldownUntil = now + 4000;
+    const step = dynAvgMs > dynDownMs * 1.6 ? 0.05 : 0.025;
+    dynScale = Math.max(dynFloor, Math.round((dynScale - step) * 1000) / 1000);
+    dynGoodWindows = 0; dynCooldownUntil = now + 2500;
     applyGraphics();
   } else if (dynAvgMs < dynUpMs && dynScale < 1) {
     if (++dynGoodWindows >= 6) { // sustained headroom only
@@ -12902,16 +13956,17 @@ function perfState() {
     dpr: renderer.getPixelRatio(), quality: effectiveQuality(),
     chosenQuality: save.settings.graphics,
     dynamicRes: { scale: dynScale, enabled: !!save.settings.adaptive, avgMs: +dynAvgMs.toFixed(1) },
-    adaptiveDrop, hiddenPaused: tabHidden, framesRendered,
+    adaptiveDrop, hiddenPaused: tabHidden, framesRendered, simStepCount, presentCount, emergencyPerf, slowNoteShown, trafficTemplates: trafficTemplates.size,
     device: { ...DEVICE }, deviceDefault: deviceDefaultResult,
     textureCapPx: textureCapPx(), anisotropyCap: anisotropyCap(),
     msaa: effectiveQuality() === 'low' ? 4 : composer.renderTarget1.samples, // Low: canvas MSAA
     directRender: effectiveQuality() === 'low', bloomStrength: bloom.strength,
     shadowSize: renderer.shadowMap.enabled ? sun.shadow.mapSize.x : 0,
-    mirrorInterval: (effectiveQuality() === 'ultra' || effectiveQuality() === 'high') ? 2 : effectiveQuality() === 'medium' ? 3 : 6,
+    mirrorInterval: qualityProfile(effectiveQuality()).mirror, // v1.13: 0 = off (Low)
     skidMarks: skidActiveCount(), headlightCones: headlightConesVisible(),
     sunGlow: sunGlow.visible, benchmark: benchState(),
     fogFar: +scene.fog.far.toFixed(1), gradeEnabled: gradePass.enabled,
+    aoEnabled: aoPass.enabled, envBucket, lampLights: lampLightsOn ? lampLights.length : 0,
     fillLight: fill.visible, headSpotVisible: !!(headSpot && headSpot.visible),
   };
 }
@@ -12966,15 +14021,46 @@ function effectiveQuality() {
   return QUALITY_LEVELS[Math.max(0, i - adaptiveDrop)]; // ultra->high->medium->low; saved preset untouched
 }
 let adaptiveBadWindows = 0;
+// v1.13 Step 2: FPS<30 safety net. If frames stay slower than 40 ms
+// (25 fps) for ~3 s of driving even after DRS/adaptive relief, cut
+// ambient particles in half (runtime only) and show ONE small
+// dismissible note in the top strip area (never centre, never blocking
+// the road) suggesting Low + 85%. Once per session; dismiss = gone.
+let emergencyPerf = false, slowMsAcc = 0, slowNoteShown = false, slowNoteDismissed = false;
+function safetyNetSample(rawDt) {
+  if (G.state !== 'playing' || !(rawDt > 0)) { slowMsAcc = 0; return; }
+  const capMs = save.settings.fpsCap === '30' ? 1000 / 30 : 0;
+  if (rawDt * 1000 > Math.max(40, capMs * 1.3)) slowMsAcc += Math.min(rawDt, 0.25) * 1000;
+  else slowMsAcc = Math.max(0, slowMsAcc - rawDt * 500); // decay twice as fast
+  if (slowMsAcc < 3000 || slowNoteShown || slowNoteDismissed) return;
+  slowNoteShown = true;
+  if (!emergencyPerf) { emergencyPerf = true; applyAmbientVisibility(); }
+  showSlowNote();
+}
+function showSlowNote() {
+  if (document.getElementById('slow-note')) return;
+  const el = document.createElement('div');
+  el.id = 'slow-note';
+  el.setAttribute('role', 'status');
+  const msg = document.createElement('span');
+  msg.textContent = t('msg.slowNote');
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.textContent = '✕';
+  btn.setAttribute('aria-label', t('common.close') !== 'common.close' ? t('common.close') : 'Close');
+  btn.onclick = () => { slowNoteDismissed = true; el.remove(); };
+  el.append(msg, btn);
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.isConnected) el.remove(); }, 20000); // auto-expire, session-once
+}
 function adaptiveSample(rawDt) {
   // rawDt is real frame time (seconds), not the clamped game dt.
   if (G.state !== 'playing' && G.state !== 'paused') return; // v1.12 RT-054
   if (!save.settings.adaptive) return;
   const now = performance.now();
   if (!adaptiveStartAt) adaptiveStartAt = now;
-  // SY-083: shorter first window — a returning player on too-high quality
-  // gets relief in ~2.5 s, not ~10 s of slideshow.
-  if (now - adaptiveStartAt < 2500 || now < adaptiveWarmUntil) return; // boot + post-change warm-up
+  // SY-083 + v1.13 Step 2: shorter first window — a returning player on
+  // too-high quality gets relief in ~1.2 s + one window, not ~8-11 s.
+  if (now - adaptiveStartAt < 1200 || now < adaptiveWarmUntil) return; // boot + post-change warm-up
   if (!(rawDt > 0)) return;
   // Phase F fix (attempt 1): a >250 ms frame used to be SKIPPED as a
   // "hitch" — but on a truly slow device every frame is >250 ms, so the
@@ -12986,7 +14072,7 @@ function adaptiveSample(rawDt) {
   adaptiveWindowMs += Math.min(rawDt, 1) * 1000;
   // Evaluate after 90 frames OR 5 s of frames, whichever comes first —
   // a pure frame-count window would take 90 s to fire at 1 fps.
-  if (++adaptiveFrames < 60 && adaptiveWindowMs < 3000) return;
+  if (++adaptiveFrames < 45 && adaptiveWindowMs < 2000) return; // v1.13 Step 2: faster window
   adaptiveAvgMs = adaptiveSumMs / adaptiveFrames;
   adaptiveSumMs = 0; adaptiveFrames = 0; adaptiveWindowMs = 0;
   // SY-018: 30 fps cap frames are ~33 ms by design, not slowness.
@@ -12994,11 +14080,13 @@ function adaptiveSample(rawDt) {
   if (adaptiveAvgMs > Math.max(30, capMs * 1.25) && adaptiveDrop < QUALITY_LEVELS.length - 1) {
     // v1.12: two consecutive bad windows before a preset drop (one hitch
     // or event spawn spike must not flip the whole preset + programs).
-    if (++adaptiveBadWindows >= 2) {
+    // v1.13 Step 2: a SEVERE window (>50 ms avg, <20 fps) drops after
+    // one window — that is not a hitch, it is a slideshow.
+    if (adaptiveAvgMs > 50 || ++adaptiveBadWindows >= 2) {
       adaptiveBadWindows = 0;
       adaptiveDrop++;
       adaptiveGoodFrames = 0;
-      adaptiveWarmUntil = now + 3000;
+      adaptiveWarmUntil = now + 2000;
       applyGraphics(); // re-applies at the new effective level
     }
   } else if (adaptiveAvgMs < 15 && adaptiveDrop > 0) {
@@ -13030,7 +14118,8 @@ function applyGraphics() {
   const prof = qualityProfile(q);
   // v1.9.2 DPR caps Low 1.4 / Medium 1.5 / High 1.75 / Ultra 2, times
   // resScale x DRS, floored at 0.6 so the phone default stays readable.
-  const pr = Math.max(0.6, Math.min(2, Math.min(devicePixelRatio, prof.dprCap) * scale));
+  const prCap = q === 'ultra' && (save.settings.resScale || 1) > 1 ? 2.5 : 2; // v1.13 Step 4: 125% supersample is an Ultra-only opt-in, never default
+  const pr = Math.max(0.6, Math.min(prCap, Math.min(devicePixelRatio, prof.dprCap) * scale));
   renderer.setPixelRatio(pr);
   if (q !== 'low') { // v1.12 Low direct: no composer RT churn on DRS steps
     composer.setPixelRatio(pr);
@@ -13057,7 +14146,7 @@ function applyGraphics() {
   // preset (Low still forces both off — the preset is the perf floor;
   // v1.8 softens that cliff below instead of re-adding the shadow pass).
   const shadows = q !== 'low' && save.settings.shadows !== false;
-  const size = prof.shadowSize || 2048;
+  const size = q === 'ultra' && !DEVICE.mobileCap ? 4096 : (prof.shadowSize || 2048); // v1.13 Step 4: brief Ultra 4096, desktop-class only (mobile cap keeps 2048)
   const extent = prof.shadowExtent || 60; // ultra widens to ±75 m
   if (sun.shadow.camera.right !== extent) {
     sun.shadow.camera.left = -extent; sun.shadow.camera.right = extent;
@@ -13082,7 +14171,21 @@ function applyGraphics() {
     }
   }
   bloom.enabled = q !== 'low' && save.settings.bloomOn !== false;
-  bloom.strength = prof.bloom; // Medium .24 / High .32 / Ultra .38 (Low: pass disabled)
+  bloom.strength = prof.bloom; // Medium .20 / High .28 / Ultra .34 (Low: pass disabled)
+  // v1.13 Step 4: AO pass High/Ultra only (brief), user-toggleable. The
+  // composer depth texture exists only while AO is on, so Medium/Low pay
+  // no depth-resolve cost. Toggling disposes the RTs once (preset change).
+  const aoOn = (q === 'high' || q === 'ultra') && save.settings.aoOn !== false;
+  aoPass.enabled = aoOn;
+  aoPass.uniforms.strength.value = q === 'ultra' ? 0.62 : 0.55;
+  if (aoOn !== !!composer.renderTarget1.depthTexture) {
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
+      if (aoOn) {
+        rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height); // default DEPTH_COMPONENT24 (248/stencil type breaks the MSAA framebuffer)
+      } else if (rt.depthTexture) { rt.depthTexture.dispose(); rt.depthTexture = null; }
+      rt.dispose();
+    }
+  }
   // v1.9.2 cheaper Low, sharper pixels: no colour-grade fullscreen pass
   // and no fill directional light (sun + hemisphere + sky IBL remain, so
   // the realistic look holds). The saved fill-rate funds DPR cap 1.4.
@@ -13093,21 +14196,22 @@ function applyGraphics() {
   // on the itel instead of going flat; keeping the light in the shader
   // also removes the program rebuild the old visible-toggle caused.
   fill.visible = true;
-  contactMat.uniforms.uPreset.value = q === 'low' ? 1 : q === 'medium' ? 0.72 : q === 'ultra' ? 0.55 : 0.6;
+  contactMat.uniforms.uPreset.value = q === 'low' ? 1 : q === 'medium' ? 0.72 : q === 'ultra' ? 0.45 : 0.5; // v1.13 Step 4: AO pass now grounds High/Ultra, blobs soften
   // v1.11 shadow quality per preset: texel size differs (1024 over
   // +-50 m vs 2048 over +-60/75 m), so bias/normalBias follow it —
   // less acne on Medium, tighter contact on High/Ultra.
-  sun.shadow.bias = q === 'medium' ? -0.00025 : -0.00015;
-  sun.shadow.normalBias = q === 'medium' ? 0.07 : q === 'ultra' ? 0.04 : 0.05;
+  sun.shadow.bias = q === 'medium' ? -0.00025 : q === 'ultra' && !DEVICE.mobileCap ? -0.00008 : -0.00015;
+  shadowNormalBase = q === 'medium' ? 0.07 : q === 'ultra' ? 0.035 : 0.05; // updateSun adds low-sun margin
+  sun.shadow.normalBias = shadowNormalBase;
   // v1.8 Low-cliff softening: Low keeps reduced versions of the cheap
   // atmosphere (sun glow, sky streak, skid ribbons, ambient particles at
   // 35%, headlight cones, colour grade, stronger contact blob) — only the
   // expensive shadow pass + bloom stay off.
-  skyMat.uniforms.fx.value = q === 'low' ? 0.45 : 1;
+  skyMat.uniforms.fx.value = q === 'low' ? 0.45 : q === 'ultra' ? 1.3 : q === 'high' ? 1.15 : 1; // v1.13 Step 4: fake god-ray streak a touch stronger High+ (still subtle)
   sunGlow.visible = true;
   sunGlow.scale.setScalar(q === 'low' ? 92 : q === 'ultra' ? 175 : 165); // v1.12 VS-017 smaller halo
   if (skidMesh) skidMesh.visible = save.settings.particles !== 'off'; // WD-079
-  blobShadow.material.opacity = q === 'low' ? 0.9 : q === 'medium' ? 0.7 : q === 'ultra' ? 0.55 : 0.6;
+  blobShadow.material.opacity = q === 'low' ? 0.9 : q === 'medium' ? 0.7 : q === 'ultra' ? 0.45 : 0.5; // v1.13 Step 4: AO + real shadow ground the car High+
   // v1.8 Phase 7: backdrop-blur follows the EFFECTIVE quality, not just
   // the chosen preset — an adaptive drop to Low now also sheds the
   // panel/HUD blur (applySettings sets the same class from the chosen
@@ -13115,6 +14219,14 @@ function applyGraphics() {
   // chosen preset only (see facadeAtlasScale).
   document.body.classList.toggle('gfx-low', q === 'low');
   rebuildFacadeAtlasIfNeeded();
+  // v1.13 Step 1: an adaptive drop to Low turns the cockpit mirror off
+  // (and recovery turns it back on) without a camera/state change.
+  if (mirrorGroup.visible !== (cockpitShouldHide() && q !== 'low')) refreshCockpitVisibility();
+  shaftBase = q === 'low' ? 0.045 : q === 'ultra' ? 0.1 : q === 'high' ? 0.09 : 0.07; // v1.13 Step 4 forest god-ray planes by preset
+  roadNormalBase = q === 'low' ? 0.35 : q === 'medium' ? 0.5 : q === 'ultra' ? 0.75 : 0.65; // v1.13 Step 6 asphalt relief by preset (value-only)
+  { const ns = roadNormalBase * (1 - 0.45 * roadWetIntensity); roadMat.normalScale.set(ns, ns); }
+  syncLampLights(); // v1.13 Step 4: pooled streetlights Medium+ city only
+  rebuildPresetMats(q); // v1.13 Step 4: paint/glass class follows preset (H-C2)
   applyHeadlights(); // Task F: headlight cones follow quality too
   applyAmbientVisibility();
   updateSegmentVisibility(true); // v1.9.2: Low fog cap changes culling now
@@ -13124,7 +14236,7 @@ function applyGraphics() {
 // never disagree. 'off' always wins (even a forced sandstorm); 'low'
 // draws 40% of the points; the Low preset hides them for performance.
 // Task F: particle budget by quality (Medium draws 70% of ambient).
-function particleQualityFactor() { return qualityProfile(effectiveQuality()).particles; } // v1.9.2 Low 22% / Medium 70% / High+Ultra 100%
+function particleQualityFactor() { return qualityProfile(effectiveQuality()).particles * (emergencyPerf ? 0.5 : 1); } // v1.9.2 Low 22% / Medium 70% / High+Ultra 100%; v1.13 emergency half
 function applyAmbientVisibility(force = false) {
   const on = save.settings.particles !== 'off' && (force || !!currentMap.particles); // v1.8: Low shows reduced ambient instead of none
   setParticlesEnabled(save.settings.particles !== 'off'); // WD-079 master gate
@@ -13142,6 +14254,10 @@ function refreshTouchControls() {
 function displaySpeed(kmh) {
   if (save.settings.speedUnits === 'mph') return { value: Math.round(kmh * 0.621371), unit: 'MPH' };
   return { value: Math.round(kmh), unit: 'KM/H' };
+}
+// v1.13 Step 2: allocation-free value for the per-frame HUD/cluster path.
+function displaySpeedValue(kmh) {
+  return Math.round(save.settings.speedUnits === 'mph' ? kmh * 0.621371 : kmh);
 }
 function fmtSpeed(kmh) { const d = displaySpeed(kmh); return `${d.value} ${d.unit === 'MPH' ? 'mph' : 'km/h'}`; }
 // UI-029/162: one number formatter — grouped, and Urdu digits in Urdu.
@@ -13229,8 +14345,16 @@ function refreshSettings() {
   setRange('set-ui', 'set-ui-val', st.ui);
   $('set-sens').value = st.sensitivity;
   $('set-sens-val').textContent = st.sensitivity.toFixed(1) + '×';
-  for (const [id, key] of [['set-graphics', 'graphics'], ['set-camera', 'camera'], ['set-controls', 'controls'], ['set-hudscale', 'hudScale'], ['set-textsize', 'textSize'], ['set-particles', 'particles'], ['set-fpscap', 'fpsCap'], ['set-touchsize', 'touchSize'], ['set-speedunits', 'speedUnits'], ['set-weather', 'weatherMode'], ['set-language', 'language']]) {
+  for (const [id, key] of [['set-camera', 'camera'], ['set-controls', 'controls'], ['set-hudscale', 'hudScale'], ['set-textsize', 'textSize'], ['set-particles', 'particles'], ['set-fpscap', 'fpsCap'], ['set-touchsize', 'touchSize'], ['set-speedunits', 'speedUnits'], ['set-weather', 'weatherMode'], ['set-language', 'language']]) {
     for (const b of document.querySelectorAll('#' + id + ' button')) b.classList.toggle('active', b.dataset.v === String(st[key]));
+  }
+  // v1.13 Step 3: AUTO button lights instead of the detected level.
+  for (const b of document.querySelectorAll('#set-graphics button')) {
+    b.classList.toggle('active', st.graphicsAuto ? b.dataset.v === 'auto' : b.dataset.v === st.graphics);
+  }
+  for (const b of document.querySelectorAll('.set-advanced-btn')) {
+    const open = b.getAttribute('aria-expanded') === 'true';
+    b.textContent = t(open ? 'settings.advancedHide' : 'settings.advanced');
   }
   // Resolution scale is numeric in the save; the seg stores it as a string.
   for (const b of document.querySelectorAll('#set-resscale button')) b.classList.toggle('active', parseFloat(b.dataset.v) === st.resScale);
@@ -13245,7 +14369,8 @@ function refreshSettings() {
   const muteBtn = $('set-mute');
   if (muteBtn) muteBtn.innerHTML = st.muted ? `${ICON_SOUND_OFF} ${t('settings.muted')}` : `${ICON_SOUND_ON} ${t('settings.soundOn')}`; // R-40: SVG speaker
   const noteKey = 'settings.note' + st.graphics[0].toUpperCase() + st.graphics.slice(1);
-  $('set-graphics-note').textContent = (t(noteKey) !== noteKey ? t(noteKey)
+  $('set-graphics-note').textContent = (st.graphicsAuto ? t('settings.autoDetected', { q: t('settings.' + st.graphics).toUpperCase() }) : '')
+  + (t(noteKey) !== noteKey ? t(noteKey)
     : st.graphics === 'ultra' ? 'Pixel ratio up to 2, widest shadows, strongest glow — best on a powerful device.'
     : t('settings.noteHigh'))
   // Redesign Phase F: say so honestly when adaptive quality has stepped
@@ -13256,7 +14381,7 @@ function refreshSettings() {
   const adBtn = $('set-adaptive');
   if (adBtn) adBtn.textContent = st.adaptive ? t('common.on') : t('common.off');
   for (const [id, key] of [['set-easymode', 'easyMode'], ['set-tilt', 'tilt'], ['set-haptics', 'haptics'], ['set-break', 'breakReminder'], ['set-musicmuted', 'musicMuted'], ['set-piptips', 'pipTips'],
-    ['set-shadows', 'shadows'], ['set-bloom', 'bloomOn'], ['set-fpscounter', 'fpsCounter'], ['set-autoaccel', 'autoAccel'], ['set-highcontrast', 'highContrast'], ['set-subtitles', 'subtitles'],
+    ['set-shadows', 'shadows'], ['set-bloom', 'bloomOn'], ['set-ao', 'aoOn'], ['set-fpscounter', 'fpsCounter'], ['set-autoaccel', 'autoAccel'], ['set-highcontrast', 'highContrast'], ['set-subtitles', 'subtitles'],
     ['set-laneassist', 'laneAssist'], ['set-speedlimit', 'speedLimit'], ['set-headlights', 'headlights']]) {
     const b = $(id); if (b) b.textContent = st[key] ? t('common.on') : t('common.off');
   }
@@ -13359,6 +14484,10 @@ function refreshUnlockProgress() {
 }
 function showUnlockCelebration(cars, opts = {}) {
   if (!cars.length) return;
+  if (G.state === 'playing') { // v1.13: never a modal card over the road
+    for (const car of cars) if (!pendingUnlockIds.includes(car.id)) pendingUnlockIds.push(car.id);
+    return;
+  }
   unlockCardIds = cars.map(c => c.id);
   unlockCardFromPause = G.state === 'paused';
   const top = cars[cars.length - 1]; // SELECT / DRIVE act on the newest car
@@ -13494,7 +14623,7 @@ function checkAchievements(opts = {}) {
       // Task D: car unlocks celebrate with their own card, so their
       // achievements grant silently (they still show NEW on the
       // Achievements screen) instead of stacking toasts over the card.
-      if (!opts.silent) showToast(`${achName(a)} — ${achDesc(a)}`);
+      if (!opts.silent) showToast(`${achName(a)} — ${achDesc(a)}`, { deferrable: true }); // v1.13: long achievement text waits for a slowdown/results while driving
     }
   }
   if (payout > 0) { KIDS.earnCoins(save, payout); noteCoinsEarned(); }
@@ -13677,13 +14806,13 @@ function setMap(id, opts = {}) {
     forest: { haze: 0.3, band: 0xb4c496, amt: 0.2, cloud: 0.88 },
     highway: { haze: 0.18, band: 0xcfe4f2, amt: 0.12, cloud: 0.85 },
   }[map.id];
-  skyMat.uniforms.haze.value = SKY_ID.haze;
+  skyMat.uniforms.haze.value = SKY_ID.haze; skyHazeBase = SKY_ID.haze; // v1.13 Step 6 weather haze composes on this base
   skyMat.uniforms.band.value.set(SKY_ID.band);
   skyMat.uniforms.bandAmt.value = SKY_ID.amt;
   cloudBase = SKY_ID.cloud;
   scene.fog.color.set(map.fog.color);
   scene.fog.near = map.fog.near; scene.fog.far = effectiveFogFar(map.fog.far); // v1.9.2
-  SUN_DIR.set(...map.sun.dir).normalize();
+  SUN_BASE.set(...map.sun.dir).normalize(); SUN_DIR.copy(SUN_BASE); LIGHT_DIR.copy(SUN_BASE); sunNightF = 0; // v1.13 Step 4: new map starts at its authored day sun
   sun.color.set(map.sun.color); sun.intensity = map.sun.intensity;
   hemi.color.set(map.hemi.sky); hemi.groundColor.set(map.hemi.ground); hemi.intensity = map.hemi.intensity;
   fill.color.set(map.hemi.sky); fill.intensity = map.fill ?? 0.3; // v1.8: per-map fill
@@ -13696,7 +14825,7 @@ function setMap(id, opts = {}) {
   gradePass.uniforms.vignette.value = gradeBase.vig;
   gradePass.uniforms.tint.value.set(gradeBase.tint[0], gradeBase.tint[1], gradeBase.tint[2]);
   // Phase 6 (R-42): capture the map's day values for the day/night lerp.
-  todDay = { sunI: map.sun.intensity, hemiI: map.hemi.intensity, fill: map.fill ?? 0.3, exposure: map.exposure,
+  todDay = { sunI: map.sun.intensity, sunColor: new THREE.Color(map.sun.color), hemiI: map.hemi.intensity, fill: map.fill ?? 0.3, exposure: map.exposure,
     top: new THREE.Color(map.sky.top), mid: new THREE.Color(map.sky.mid), hor: new THREE.Color(map.sky.hor),
     fog: new THREE.Color(map.fog.color) };
   todCurrent = 1; todTarget = 1; stormDust = false; fireflyPoints.visible = false;
@@ -13722,7 +14851,7 @@ function setMap(id, opts = {}) {
   syncWeatherState();
   // Phase B: the environment map follows the map (sky IBL, not a studio room).
   // The garage keeps its own neutral studio env (set at its creation).
-  buildEnvironment(map);
+  buildEnvironment(map, 'day'); // v1.13 Step 4: day bucket; dusk/night follow via updateEnvBucket
   // ground + road + shoulders (Phase B: textured terrain, never flat colour)
   farGroundMat.map = terrainTexture(map, [52, 52]); // v1.10 finer horizon ground
   farGroundMat.color.set(0xffffff);
@@ -13748,8 +14877,13 @@ function setMap(id, opts = {}) {
   sidewalkMat.needsUpdate = true;
   // landmarks + particles
   skylineMesh.visible = map.id === 'city';
-  if (map.id === 'city') ensureCitySkyline().visible = true;
-  else if (citySkylineTowers) citySkylineTowers.visible = false;
+  if (map.id === 'city') {
+    ensureCitySkyline().visible = true;
+    if (citySkylineTowers && FACADE_ATLAS.mat) citySkylineTowers.material = FACADE_ATLAS.mat;
+  } else {
+    if (citySkylineTowers) citySkylineTowers.visible = false;
+    releaseCityAtlases(); // v1.13 Step 2: free ~31 MiB (mobile Low) off-city
+  }
   const cloudColor = { city: 0xeeb4c2, desert: 0xffe8c0, snow: 0xdfe8f2, forest: 0xeef2e2, highway: 0xffffff }[map.id]; // v1.11 (desert unchanged)
   cloudMat.uniforms.color.value.set(cloudColor); // Task F: merged clouds, one material
   for (const car of parkedCars) car.visible = map.id === 'city';
@@ -13764,7 +14898,7 @@ function setMap(id, opts = {}) {
   refreshWeatherChip(true);
   // rebuild every segment for this map
   for (const seg of segments) populateSegment(seg, true);
-  syncCityInstances(); // Task F: instanced palms/lamps follow the map
+  syncLampLights(); syncCityInstances(); // Task F instanced palms/lamps; v1.13 Step 4 pooled lamp lights follow map+preset
   setAmbience(map.id);
   if (opts.persist !== false) { save.selectedMap = map.id; persistSave(); }
   if (G.state === 'menu') refreshMenu();
@@ -13895,15 +15029,18 @@ function setState(s) {
   if (s !== prev) pushHistoryEntry(s);
   clearPopups(); // UR-002: score popups never linger across screens
   if (s === 'playing') { // UR-002: no celebration/highlight card over the road
-    for (const id of ['car-unlock', 'replay', 'levelup']) { const el = $(id); if (el) el.classList.add('hidden'); }
+    for (const id of ['car-unlock', 'replay', 'levelup', 'break-reminder']) { const el = $(id); if (el) el.classList.add('hidden'); } // v1.13: no modal while driving
   }
   if (s === 'paused' || s === 'settings') updateAudio(); // GP-098 no frozen engine drone behind pause
   document.body.classList.toggle('playing', s === 'playing');
+  if (s !== 'playing') document.body.classList.remove('driving-fast'); // v1.13
   document.body.classList.toggle('paused', s === 'paused');
   document.body.classList.toggle('cockpit-cam', save.settings.camera === 'cockpit' && (s === 'playing' || s === 'paused')); // UI-125
   show(hud, s === 'playing' || s === 'paused');
   show(touchEl, (s === 'playing' || s === 'paused') && IS_TOUCH);
   show(menuEl, s === 'menu');
+  show($('splash'), s === 'splash'); // v1.13 Step 3 tap-to-start
+  if (s === 'splash') splashShownAt = performance.now();
   show(pauseEl, s === 'paused');
   show(overEl, s === 'gameover');
   show(garageEl, s === 'garage');
@@ -13929,14 +15066,9 @@ function setState(s) {
   show($('events'), s === 'events'); // Phase B (V2 hub)
   show($('shop'), s === 'shop'); // Phase B (V2 hub)
   show($('leaderboard'), s === 'leaderboard'); // Phase E (V2 overhaul)
-  // Phase E: the "Tap for sound" pill is fixed at top:60px and would cover
-  // a panel title. Reaching a panel means the player has navigated — mouse/
-  // touch/keyboard navigation already fired firstGesture, but gamepad
-  // navigation fires no pointerdown/keydown, so hide the pill here instead
-  // of letting it float over the title. 'menu' keeps it (the prompt's job
-  // is to invite the first tap on the menu) and 'playing' keeps it (the
-  // drive HUD; a run only starts after a gesture in normal play).
-  if (s !== 'menu') { const sp = $('sound-prompt'); if (sp) sp.classList.add('hidden'); } // UI-026 never over the road
+  // v1.13 Step 3: the old "Tap anywhere for sound" pill is gone — the
+  // TAP TO START splash is the audio-unlock moment, so nothing floats
+  // over hub cards or panels any more.
   if (s !== 'menu') { const np = $('notif-panel'); if (np) np.classList.add('hidden'); }
   refreshTouchControls();
   if (s === 'menu') refreshMenu();
@@ -14113,7 +15245,7 @@ const HUB_MODES = [
   { id: 'timetrial', name: 'Time Trial', desc: 'Race 2 km against the clock, through 4 checkpoints.', tag: '2 KM · 4 CHECKPOINTS' },
   { id: 'freedrive', name: 'Free Drive', desc: 'Relaxed driving — no timer, no crash-ends-run.', tag: 'NO PRESSURE' },
   // Phase F: four new real modes (all playable, all in the carousel).
-  { id: 'checkpoint', name: 'Checkpoint Rush', desc: 'Beat the clock — 60 s to start, +15 s at every 500 m checkpoint. Reach 2 km!', tag: '60 S · +15 S PER CHECKPOINT' },
+  { id: 'checkpoint', name: 'Checkpoint Rush', desc: 'Beat the clock — 45 s to start, +10 s at every 500 m checkpoint. Reach 2 km!', tag: '45 S · +10 S PER CHECKPOINT' },
   { id: 'daily', name: 'Daily Challenge', desc: "Today's seeded road — the same road for everyone, every day. Your best is on the local leaderboard.", tag: 'SEEDED ROAD · TODAY ONLY' },
   { id: 'convoy', name: 'Convoy Dodge', desc: 'Heavy traffic — trucks in pairs, but one lane always stays open. How far can you get?', tag: 'HEAVY TRAFFIC · FREE LANE GUARANTEED' },
   { id: 'coinrush', name: 'Coin Rush', desc: 'Dense coin routes, tighter traffic, double coin pickups. Epic & Legendary cars earn +25% more.', tag: 'DOUBLE COINS · TIGHT TRAFFIC' },
@@ -14190,6 +15322,12 @@ function refreshHubBadges() {
     setBadge('badge-nav-shop', afford);
   } catch (e) { /* shop list defined below on first boot */ }
   setBadge('notif-badge', unclaimedNotifications().length);
+  // v1.13 Step 3: Rewards ready-count badge (daily + claimable quests +
+  // unclaimed Road Pass tiers) on the hub secondary button.
+  const d = dailyInfo();
+  const have = KIDS.roadPassTierForXp(save.xp || 0);
+  const passReady = Math.max(0, have - (save.roadPass.claimedTiers || []).filter(x => x <= have).length);
+  setBadge('badge-hub-rewards', (d.claimedToday ? 0 : 1) + unclaimedQuests + passReady);
 }
 function toggleNotifPanel(force) {
   const p = $('notif-panel');
@@ -14382,7 +15520,7 @@ function refreshMenu() {
       const dayNum = (d.claimedToday ? d.streak : d.nextStreak) - cycleDay + i;
       const amt = 100 + Math.min(Math.max(dayNum - 1, 0), 4) * 50;
       const gemDay = dayNum % 7 === 0;
-      return `<div class="cal-day${claimed ? ' claimed' : ''}${i === cycleDay ? ' today' : ''}${gemDay ? ' gem-day' : ''}">${i}<small>${claimed ? '✓' : gemDay ? amt + ' +10 ' + t('hub.gemsSmall') : '+' + amt}</small></div>`;
+      return `<div class="cal-day${claimed ? ' claimed' : ''}${i === cycleDay ? ' today' : ''}${gemDay ? ' gem-day' : ''}">${i}<small>${claimed ? '✓' : gemDay ? amt + '<br>+10 ' + t('hub.gemsSmall') : '+' + amt}</small></div>`;
     }).join('');
   }
   const cs = $('hub-cal-streak'); if (cs) cs.textContent = t('hub.dailyStreak', { n: d.nextStreak });
@@ -14399,9 +15537,18 @@ function refreshMenu() {
   if (mq) {
     mq.innerHTML = save.quests.daily.slice(0, 3).map(q => {
       const def = KIDS.questDef(q.id);
-      return `<div class="quest-card"><span>${q.done ? '✓' : '○'}</span><div style="flex:1"><b>${def ? tOr('quest.' + def.id + '.name', def.name) : q.id}</b><br><span>${def ? tOr('quest.' + def.id + '.desc', def.desc) : ''} — ${fmtNum(q.progress)}/${def ? fmtNum(def.target) : '?'}</span></div>${q.done && !q.claimed ? `<button class="btn gold small" data-claim="${q.id}">${t('common.claim')}</button>` : ''}</div>`;
+      return `<div class="quest-card"><span>${q.done ? '✓' : '○'}</span><div style="flex:1"><b>${def ? tOr('quest.' + def.id + '.name', def.name) : q.id}</b><br><span>${def ? tOr('quest.' + def.id + '.desc', def.desc) : ''} — ${fmtNum(q.progress)}/${def ? fmtNum(def.target) : '?'}</span></div>${q.done && !q.claimed ? `<button class="btn ghost small" data-claim="${q.id}">${t('common.claim')}</button>` : ''}</div>`;
     }).join('') || `<div class="sub">${t('hub.noQuests')}</div>`;
     for (const b of mq.querySelectorAll('[data-claim]')) b.onclick = () => { const r = KIDS.claimQuest(save, b.dataset.claim); persistSave(); noteCoinsEarned(); showToast(r.reason); refreshMenu(); };
+  }
+  // v1.13 Step 3: Rewards summary line (visible while collapsed).
+  const rs = $('hub-rewards-summary');
+  if (rs) {
+    const readyQ = save.quests.daily.filter(q => q.done && !q.claimed).length;
+    rs.textContent = t('hub.rewardsSummary', {
+      daily: d.claimedToday ? t('hub.rewardsDailyDone') : t('hub.rewardsDailyReady', { n: fmtNum(d.amount) }),
+      tier: have, total: ROAD_PASS_TIERS, quests: readyQ,
+    });
   }
   const lm = $('hub-links-meta');
   if (lm) {
@@ -14475,7 +15622,7 @@ function resetRun() {
   $('popup-layer').innerHTML = '';
 }
 // Phase F: the four new modes share one start path. Checkpoint Rush is
-// timed (60 s, +15 s per 500 m checkpoint, finish at 2 km); Daily is the
+// timed (45 s, +10 s per 500 m checkpoint, finish at 2 km — GP-083); Daily is the
 // seeded road for today; Convoy is heavy traffic with a guaranteed free
 // lane; Coin Rush doubles coin pickups with tighter traffic. All four
 // crash like Endless (gameOver) except Checkpoint, which also ends on the
@@ -14519,8 +15666,12 @@ function checkpointFailed() {
 function startRun() { // Endless Drive — the original mode, rules unchanged
   if (driveGate(startRun)) return; // R-05: portrait shows the rotate gate
   initAudio();
-  if (!save.tutorialDone && !save.profile.firstRunDone) {
-    setTimeout(() => { if (G.state === 'playing') startTutorial(); }, 400); // GP-099 never over pause/menu
+  // v1.13 Step 1: an unfinished tutorial RESUMES on the next Endless
+  // drive (quitting/crashing the first run used to set firstRunDone and
+  // the tutorial never came back). Contextual + non-blocking as before;
+  // SKIP marks it done (below), replay lives in Settings.
+  if (!save.tutorialDone) {
+    setTimeout(() => { if (G.state === 'playing' && tutorialStep < 0) startTutorial(); }, 400); // GP-099 never over pause/menu
   }
   bankRunCoins(); // bank any unbanked coins from a previous run before resetting
   save.stats.mapsDriven[currentMap.id] = true; persistSave(); checkAchievements();
@@ -14722,6 +15873,10 @@ function updateGhostMesh() {
   ghostMesh.visible = Math.abs(dz) < 80;
 }
 function showLevelUp(levels) {
+  if (G.state === 'playing' || G.state === 'paused') { // v1.13: defer to results/menu
+    setTimeout(() => showLevelUp(levels), 800);
+    return;
+  }
   const el = $('levelup'); if (!el || !levels.length) return;
   const last = levels[levels.length - 1];
   $('levelup-title').textContent = t('levelup.title', { n: last.level });
@@ -15161,6 +16316,23 @@ $('btn-top-settings').onclick = () => { settingsReturn = 'menu'; setState('setti
 $('btn-notif').onclick = () => { clickSound(); toggleNotifPanel(); };
 $('btn-notif-close').onclick = () => toggleNotifPanel(false);
 $('btn-hub-garage').onclick = () => setState('garage');
+// v1.13 Step 3: hub secondary row + Rewards area + splash tap.
+$('btn-hub-garage-main').onclick = () => setState('garage');
+$('btn-hub-events').onclick = () => setState('events');
+$('btn-hub-settings').onclick = () => { settingsReturn = 'menu'; setState('settings'); };
+$('btn-hub-rewards').onclick = () => {
+  const body = $('hub-rewards-body');
+  const open = body.classList.contains('hidden');
+  body.classList.toggle('hidden', !open);
+  $('btn-hub-rewards').setAttribute('aria-expanded', String(open));
+  if (open) {
+    const sec = $('hub-rewards');
+    if (sec) sec.scrollIntoView({ block: 'nearest', behavior: save.settings.reduceMotion ? 'auto' : 'smooth' });
+  }
+  requestAnimationFrame(markScrollable);
+};
+$('btn-splash-start').onclick = () => dismissSplash();
+$('splash').addEventListener('pointerdown', () => dismissSplash()); // tap anywhere on the splash
 $('hub-mode-prev').onclick = () => cycleHubMode(-1);
 $('hub-mode-next').onclick = () => cycleHubMode(1);
 $('hub-mode-card').onclick = () => { if (guardUnlock('modes')) setState('modes'); };
@@ -15232,9 +16404,10 @@ $('btn-settings-reset').onclick = () => {
   // SY-014: an entry phone goes straight back to its smooth profile
   // instead of rendering High until the next boot.
   if (isEntryPhone()) {
-    save.settings.graphics = 'low'; save.settings.resScale = 0.75;
+    save.settings.graphics = 'low'; save.settings.resScale = 0.85; // v1.13 Step 3: entry 85% (was stale 75%)
     save.settings.shadows = false; save.settings.bloomOn = false;
     save.settings.particles = 'low'; save.settings.adaptive = true;
+    save.settings.graphicsAuto = true;
   }
   muted = false; // m9: reset also unmutes (DEFAULT_SETTINGS.muted is false)
   persistSave(); applySettings(); refreshSettings();
@@ -15244,6 +16417,54 @@ $('btn-settings-reset').onclick = () => {
 // the panel body scrolls back to the top on every switch. settingsTab
 // remembers the last tab within the session; opening Settings always
 // shows it.
+// v1.13 Step 3: simplified Settings — simple rows first on every tab,
+// the rest behind one ADVANCED toggle per tab. Rows are MOVED (same DOM
+// nodes, same IDs, same handlers), never removed: every existing setting
+// stays reachable. Built once at boot, before the seg/toggle bindings.
+const SETTINGS_ADVANCED_IDS = new Set([
+  'set-resscale', 'set-shadows', 'set-bloom', 'set-ao', 'set-particles', 'set-fpscap',
+  'set-fpscounter', 'set-fps-live', 'set-adaptive', // graphics
+  'set-engine', 'set-music', 'set-ambience', 'set-sfx', 'set-ui', // audio
+  'set-tilt', 'btn-tilt-calibrate', // controls (+ keybind/padbind/fixed rows below)
+  'set-speedunits', 'set-hudscale', 'set-laneassist', 'set-speedlimit',
+  'set-headlights', 'btn-replay-tutorial', 'btn-seed', 'set-seed-input', // gameplay
+  'set-brightness', 'set-subtitles', 'set-haptics', 'set-break', 'set-piptips', // accessibility
+  'btn-export-save', 'btn-import-save', 'btn-full-reset', // profile & data
+]);
+function buildSettingsAdvanced() {
+  for (const page of document.querySelectorAll('.set-tabpage')) {
+    if (page.querySelector('.set-advanced')) continue;
+    const rows = [...page.querySelectorAll('.set-row')].filter(row => {
+      if (row.querySelector('.keybind, .padbind')) return true;
+      if ([...row.querySelectorAll('[id]')].some(el => SETTINGS_ADVANCED_IDS.has(el.id))) return true;
+      // gamepad fixed rows (steer/gas/brake, no control id) are advanced
+      return !!row.querySelector('.set-val') && page.dataset.stabpage === 'controls';
+    });
+    if (!rows.length) continue;
+    const btn = document.createElement('button');
+    btn.className = 'btn ghost small set-advanced-btn';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.textContent = t('settings.advanced');
+    const box = document.createElement('div');
+    box.className = 'set-advanced hidden';
+    page.appendChild(btn);
+    page.appendChild(box);
+    for (const row of rows) {
+      // carry the explanatory note that follows the row with it
+      const note = row.nextElementSibling;
+      box.appendChild(row);
+      if (note && note.classList.contains('set-note') && note.id !== 'set-graphics-note') box.appendChild(note);
+    }
+    btn.onclick = () => {
+      const open = box.classList.contains('hidden');
+      box.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = t(open ? 'settings.advancedHide' : 'settings.advanced');
+      requestAnimationFrame(markScrollable);
+    };
+  }
+}
+buildSettingsAdvanced();
 let settingsTab = 'graphics';
 function showSettingsTab(tab) {
   settingsTab = tab;
@@ -15296,10 +16517,44 @@ $('set-sens').addEventListener('input', () => {
   $('set-sens-val').textContent = save.settings.sensitivity.toFixed(1) + '×';
   clearTimeout(_volPersistT); _volPersistT = setTimeout(persistSave, 400); // SY-009 debounce slider ticks
 });
+// v1.13 Step 3: AUTO graphics preset. Detection reuses the boot device
+// signals: entry phone -> Low (85%, shadows/bloom off, light particles —
+// the v1.12 smooth profile); tablet / low-memory / few-core -> Medium;
+// otherwise High. AUTO never picks Ultra. Picking a named preset is a
+// manual choice and clears AUTO; AUTO never overrides it afterwards.
+function detectedGraphics() {
+  if (isEntryPhone() || (DEVICE.coarsePointer && DEVICE.smallScreen)) return 'low';
+  if (DEVICE.lowMemory || (DEVICE.hardwareConcurrency && DEVICE.hardwareConcurrency <= 4)) return 'medium';
+  if (DEVICE.coarsePointer && DEVICE.userAgentMobile) return 'medium'; // tablet class
+  return 'high';
+}
+function applyAutoGraphics() {
+  const q = detectedGraphics();
+  save.settings.graphics = q;
+  save.settings.graphicsAuto = true;
+  save.settings.gfxExplicit = true; // the player chose AUTO — device defaults stay out
+  if (q === 'low') {
+    save.settings.resScale = 0.85; save.settings.shadows = false;
+    save.settings.bloomOn = false; save.settings.particles = 'low';
+    save.settings.adaptive = true;
+  } else if (q === 'medium') {
+    save.settings.resScale = 1; save.settings.shadows = true;
+    save.settings.bloomOn = true; save.settings.particles = 'high';
+  } else {
+    save.settings.resScale = 1; save.settings.shadows = true;
+    save.settings.bloomOn = true; save.settings.particles = 'high';
+  }
+  return q;
+}
 function bindSeg(id, key) {
   for (const b of document.querySelectorAll('#' + id + ' button')) {
     b.onclick = () => {
-      if (key === 'graphics') { benchCancel(); save.settings.gfxExplicit = true; } // explicit choice wins over device default + benchmark
+      if (key === 'graphics') {
+        benchCancel();
+        if (b.dataset.v === 'auto') { applyAutoGraphics(); persistSave(); applySettings(); refreshSettings(); return; }
+        save.settings.gfxExplicit = true; // explicit choice wins over device default + benchmark
+        save.settings.graphicsAuto = false; // manual pick clears AUTO
+      }
       save.settings[key] = b.dataset.v;
       persistSave(); applySettings(); refreshSettings();
     };
@@ -15326,7 +16581,7 @@ for (const b of document.querySelectorAll('#set-resscale button')) {
 // Phase D: boolean toggles — same pattern as the existing ones (flip,
 // persist, apply, refresh). Shadows/bloom/fpsCounter/autoAccel/
 // highContrast/subtitles are all real: see applyGraphics / applySettings.
-for (const [id, key] of [['set-shadows', 'shadows'], ['set-bloom', 'bloomOn'], ['set-fpscounter', 'fpsCounter'], ['set-autoaccel', 'autoAccel'], ['set-highcontrast', 'highContrast'], ['set-subtitles', 'subtitles'], ['set-laneassist', 'laneAssist'], ['set-speedlimit', 'speedLimit'], ['set-headlights', 'headlights']]) {
+for (const [id, key] of [['set-shadows', 'shadows'], ['set-bloom', 'bloomOn'], ['set-ao', 'aoOn'], ['set-fpscounter', 'fpsCounter'], ['set-autoaccel', 'autoAccel'], ['set-highcontrast', 'highContrast'], ['set-subtitles', 'subtitles'], ['set-laneassist', 'laneAssist'], ['set-speedlimit', 'speedLimit'], ['set-headlights', 'headlights']]) {
   $(id).onclick = () => {
     save.settings[key] = !save.settings[key];
     persistSave(); applySettings(); refreshSettings();
@@ -15493,10 +16748,12 @@ $('btn-mute').onclick = () => toggleMute();
 // stay framed in menus (driving itself is landscape-gated). The canvas
 // itself is always exactly innerWidth x innerHeight at the clamped
 // pixel ratio — renderer, composer and camera aspect move together.
-function aspectAdjustedFov(base) {
+function aspectAdjustedFov(base, floor = 54) {
   const a = innerWidth / Math.max(1, innerHeight);
   if (a < 1.25) return Math.min(80, base + (1.25 - a) * 20);
-  if (a > 2.05) return Math.max(54, base - (a - 2.05) * 16);
+  // v1.13 Step 1: cockpit passes floor 70 so ultrawide phones keep the
+  // brief's 70-80 FOV (was 62 base easing DOWN to 60.2 at 844x390).
+  if (a > 2.05) return Math.max(floor, base - (a - 2.05) * 16);
   return base;
 }
 let lastDevicePixelRatio = devicePixelRatio;
@@ -15601,7 +16858,36 @@ function autoDrive(dt) {
   G.steer += (want - G.steer) * Math.min(1, dt * 4.2);
 }
 
+// v1.13 Step 2 (A-1): presentation work runs ONCE per rendered frame, not
+// per fixed sim step. frame() sets presentFrameSteps to the number of
+// 1/60 steps it is about to run; update() presents only on the last one,
+// with pdt/pdz = the accumulated frame time/distance so easing, wheel
+// spin, particles and HUD advance by the same total as before. Direct
+// update() calls (stepSim/zeroTo100/ff harness) present every call
+// (presentFrameSteps stays 0), so harness behaviour is unchanged. At
+// 20 fps rendered this removes 2/3 of camera/HUD/instance-sync/buffer-
+// upload work — worst exactly when FPS is low, now fixed there.
+let presentFrameSteps = 0, presentStepIdx = 0;
+let presentAccDt = 0, presentAccDz = 0;
+let simStepCount = 0, presentCount = 0; // perfState evidence counters
+const _trafficZCmp = (a, b) => a.z - b.z;
+// v1.13 Step 2: preallocated roost styles (emitRoost reads fields; vx is
+// mutated per emission exactly as the old per-step literal was).
+const ROOST_WET = { color: 0xaec6d8, size: 0.34, alpha: 0.5, life: 0.62, vy: 1.7, vz: 2.2, grav: 6.5, drag: 0.55, grow: 2.2, vx: 0, vxSpread: 0.8 };
+const ROOST_SAND = { color: 0xd9a86c, size: 0.85, alpha: 0.34, life: 1.5, vy: 1.15, vz: 1.2, grav: -0.55, drag: 0.8, grow: 2.6, vx: 0, vxSpread: 0.8 };
+const ROOST_DESERTROAD = { color: 0xc9a06a, size: 0.85, alpha: 0.2, life: 1.5, vy: 1.15, vz: 1.2, grav: -0.55, drag: 0.8, grow: 2.6, vx: 0, vxSpread: 0.8 };
+const ROOST_DIRT = { color: 0x8a6a42, size: 0.7, alpha: 0.36, life: 1.25, vy: 1.3, vz: 1.4, grav: -0.2, drag: 0.85, grow: 2.4, vx: 0, vxSpread: 0.8 };
+const ROOST_FORESTROAD = { color: 0x8a6a42, size: 0.7, alpha: 0.22, life: 1.25, vy: 1.3, vz: 1.4, grav: -0.2, drag: 0.85, grow: 2.4, vx: 0, vxSpread: 0.8 };
+const ROOST_ICE = { color: 0xeef4fb, size: 0.62, alpha: 0.55, life: 0.95, vy: 2.1, vz: 2.4, grav: 4.2, drag: 0.7, grow: 2.3, vx: 0, vxSpread: 0.8 };
+const ROOST_SNOWROAD = { color: 0xeef4fb, size: 0.62, alpha: 0.34, life: 0.95, vy: 2.1, vz: 2.4, grav: 4.2, drag: 0.7, grow: 2.3, vx: 0, vxSpread: 0.8 };
+const ROOST_DRIFT = { color: 0x9aa0a8, size: 0.8, alpha: 0.4, life: 1.3, vy: 1.5, vz: 1.6, grav: -0.7, drag: 0.85, grow: 2.8, vx: 0, vxSpread: 0.8 };
 function update(dt) {
+  missionOffroad = G.mode === 'mission' && !!G.mission && G.mission.type === 'offroad'; // v1.13 Step 5 early-flag sync
+  simStepCount++;
+  presentAccDt += dt;
+  const present = presentFrameSteps <= 1 || ++presentStepIdx >= presentFrameSteps;
+  const pdt = present ? Math.min(presentAccDt, 0.1) : 0;
+  if (present) { presentAccDt = 0; presentCount++; }
   G.time += dt;
   const playing = G.state === 'playing';
   // Weather Director: distance-scheduled phases (warning/ramps/active/
@@ -15767,29 +17053,29 @@ function update(dt) {
   // killed before the camera). Rate scales with speed, steering and
   // sliding; preset + particles setting + Reduce Motion + Calm cap it.
   // A sandstorm emits NOTHING new — the storm look is untouched.
-  if (playing && save.settings.particles !== 'off' && weatherDirector.type !== 'sandstorm' && G.speedMs > 6) {
+  if (present && playing && save.settings.particles !== 'off' && weatherDirector.type !== 'sandstorm' && G.speedMs > 6) {
     const kind = surf.kind;
     const wet = roadWetIntensity;
     const slide = DRIFT.active ? 1 : Math.min(1, Math.abs(G.steer) * 0.8 + (brake ? 0.35 : 0));
     const spd = Math.min(1, (G.speedMs - 6) / 26); // 0 at ~22 km/h, full ~115 km/h
     let style = null, rate = 0;
     if (wet > 0.12 || kind === 'wet') { // rain spray: fine, ballistic, pale
-      style = { color: 0xaec6d8, size: 0.34, alpha: 0.5, life: 0.62, vy: 1.7, vz: 2.2, grav: 6.5, drag: 0.55, grow: 2.2 };
+      style = ROOST_WET;
       rate = (26 + 70 * spd) * Math.max(wet, 0.35) * (0.65 + 0.6 * slide);
     } else if (kind === 'sand' || kind === 'desertroad') { // desert dust: big, buoyant
       const loose = kind === 'sand';
-      style = { color: loose ? 0xd9a86c : 0xc9a06a, size: 0.85, alpha: loose ? 0.34 : 0.2, life: 1.5, vy: 1.15, vz: 1.2, grav: -0.55, drag: 0.8, grow: 2.6 };
+      style = loose ? ROOST_SAND : ROOST_DESERTROAD;
       rate = (loose ? 30 + 55 * spd : 7 + 20 * spd) * (0.55 + 0.8 * slide);
     } else if (kind === 'dirt' || (kind === 'forestroad' && Math.abs(G.x) > 3.6)) { // dirt / forest edge
       const loose = kind === 'dirt';
-      style = { color: 0x8a6a42, size: 0.7, alpha: loose ? 0.36 : 0.22, life: 1.25, vy: 1.3, vz: 1.4, grav: -0.2, drag: 0.85, grow: 2.4 };
+      style = loose ? ROOST_DIRT : ROOST_FORESTROAD;
       rate = (loose ? 26 + 48 * spd : 9 + 18 * spd) * (0.55 + 0.8 * slide);
     } else if (kind === 'ice' || kind === 'packedSnow' || kind === 'snowroad') { // snow roost
       const loose = kind !== 'snowroad';
-      style = { color: 0xeef4fb, size: 0.62, alpha: loose ? 0.55 : 0.34, life: 0.95, vy: 2.1, vz: 2.4, grav: 4.2, drag: 0.7, grow: 2.3 };
+      style = loose ? ROOST_ICE : ROOST_SNOWROAD;
       rate = (loose ? 30 + 58 * spd : 10 + 26 * spd) * (0.5 + 0.9 * slide);
     } else if (DRIFT.active) { // asphalt drift smoke
-      style = { color: 0x9aa0a8, size: 0.8, alpha: 0.4, life: 1.3, vy: 1.5, vz: 1.6, grav: -0.7, drag: 0.85, grow: 2.8 };
+      style = ROOST_DRIFT;
       rate = 34 + 44 * spd;
     }
     if (style && rate > 0) {
@@ -15798,7 +17084,7 @@ function update(dt) {
       if (save.settings.particles === 'low') rate *= 0.5;
       if (save.settings.reduceMotion) rate *= 0.45;
       if (save.settings.weatherMode === 'calm') rate *= 0.7;
-      roostAcc += rate * dt;
+      roostAcc += rate * pdt;
       while (roostAcc >= 1) {
         roostAcc -= 1;
         roostSide = -roostSide;
@@ -15810,15 +17096,15 @@ function update(dt) {
     if ((wet > 0.18 || kind === 'ice' || kind === 'packedSnow') && effectiveQuality() !== 'low' || (wet > 0.35 && Math.random() < 0.35)) {
       let near = null;
       for (const tr of trafficPool) if (tr.active && tr.z < -8 && tr.z > -70 && (!near || tr.z > near.z)) near = tr;
-      if (near && Math.random() < dt * 14) emitRoost(near.group.position.x + (Math.random() < 0.5 ? -0.8 : 0.8),
+      if (near && Math.random() < pdt * 14) emitRoost(near.group.position.x + (Math.random() < 0.5 ? -0.8 : 0.8),
         roadHeightAtZ(near.z) + 0.14, near.z + 1.9,
         { color: kind === 'ice' || kind === 'packedSnow' ? 0xeef4fb : 0xaec6d8, size: 0.4, alpha: 0.34, life: 0.55, vy: 1.5, vz: 2.0, grav: 6.0, drag: 0.55, grow: 2.1, vx: 0, vxSpread: 0.7 });
     }
     // WD-080: cold exhaust vapour on snow + faint brake dust on dry asphalt.
-    if (currentMap.id === 'snow' && Math.random() < dt * (G.kmh < 30 ? 7 : 3)) {
+    if (currentMap.id === 'snow' && Math.random() < pdt * (G.kmh < 30 ? 7 : 3)) {
       emitRoost(G.x + 0.45, G.roadY + 0.32, 2.05,
         { color: 0xf4f8fc, size: 0.3, alpha: 0.3, life: 0.9, vy: 0.55, vz: 1.1, grav: -0.35, drag: 0.9, grow: 2.6, vx: 0.1, vxSpread: 0.25 });
-    } else if (brake && G.kmh > 70 && wet <= 0.12 && Math.random() < dt * 5) {
+    } else if (brake && G.kmh > 70 && wet <= 0.12 && Math.random() < pdt * 5) {
       emitRoost(G.x + (Math.random() < 0.5 ? -0.8 : 0.8), G.roadY + 0.18, 1.7,
         { color: 0x8f8a82, size: 0.42, alpha: 0.18, life: 0.7, vy: 0.7, vz: 1.2, grav: -0.2, drag: 0.8, grow: 2.2, vx: 0, vxSpread: 0.5 });
     }
@@ -15851,7 +17137,7 @@ function update(dt) {
       G.milestone5k = true;
       earnRunCoins(100, 'other');
       popup(t('hud.fiveKm'), true);
-      showCaption('Five kilometres! Plus 100 coins.');
+      showCaption(t('caption.fiveKm'));
       blip(700, 1400, 0.3, 'sine', 0.14);
     }
   }
@@ -15860,7 +17146,7 @@ function update(dt) {
     if (G.mode === 'checkpoint') G.timeLeft -= dt; // Phase F: the Rush clock
     // Phase F: replay ring buffer — one sample every 0.25 s, last 20 = 5 s.
     replaySampleT += dt;
-    if (replaySampleT >= 0.25) { replaySampleT = 0; REPLAY_BUF.push({ t: G.runTime, dist: G.distance, kmh: G.kmh, x: G.x }); if (REPLAY_BUF.length > 20) REPLAY_BUF.shift(); }
+    if (replaySampleT >= 0.25) { replaySampleT = 0; const rs = REPLAY_BUF.length >= 20 ? REPLAY_BUF.shift() : {}; rs.t = G.runTime; rs.dist = G.distance; rs.kmh = G.kmh; rs.x = G.x; REPLAY_BUF.push(rs); }
     save.stats.topSpeed = Math.max(save.stats.topSpeed || 0, G.kmh);
     if (G.kmh > G.runTopKmh) G.runTopKmh = G.kmh;
     if (G.invuln > 0) G.invuln -= dt;
@@ -15888,6 +17174,9 @@ function update(dt) {
 
   // --- treadmill: world scrolls toward +Z (hillDist with it, Task C)
   const dz = G.speedMs * dt;
+  presentAccDz += dz;
+  const pdz = present ? Math.min(presentAccDz, 4) : 0;
+  if (present) presentAccDz = 0;
   hillDist += dz;
   // Refresh after the move so car/camera/blob sit exactly on the road
   // this frame (physics above used the pre-move slope, one frame old).
@@ -15897,9 +17186,11 @@ function update(dt) {
     seg.position.z += dz;
     if (seg.position.z > 60) { seg.position.z -= WORLD_LEN; populateSegment(seg, true); }
   }
-  updateSegmentVisibility(); // Task F fog-distance culling
-  syncCityInstances(); // Task F instanced palms/lamps follow segments
-  syncContactShadows(); // v1.11 one instanced contact-AO layer follows segments/traffic
+  if (present) { // v1.13 Step 2: culling + instance buffer uploads once/frame
+    updateSegmentVisibility(); // Task F fog-distance culling
+    syncCityInstances(); // Task F instanced palms/lamps follow segments
+    syncContactShadows(); // v1.11 one instanced contact-AO layer follows segments/traffic
+  }
   // Task F skid marks: drift, hard braking with steering, or sliding
   // on ice/wet at speed. Strength scales the ribbon alpha.
   const skidOn = playing && G.kmh > 35 && weatherDirector.type !== 'sandstorm' &&
@@ -15907,17 +17198,19 @@ function update(dt) {
     (DRIFT.active || (brake && Math.abs(G.steer) > 0.45) ||
      (brake && (surf.kind === 'ice' || surf.kind === 'packedSnow' || surf.kind === 'wet')) ||
      ((surf.kind === 'sand' || surf.kind === 'dirt' || surf.kind === 'ice') && Math.abs(G.steer) > 0.55));
-  updateSkids(dt, dz, skidOn, DRIFT.active ? 1 : 0.7, surf.kind, effectiveQuality() === 'low');
+  if (present) updateSkids(pdt, pdz, skidOn, DRIFT.active ? 1 : 0.7, surf.kind, effectiveQuality() === 'low');
   // v1.11 P5 rain read: splash rings + puddles follow wetness, capped
   // by preset and the particles setting; calm/reduce-motion soften.
   {
     const q = effectiveQuality();
     let splashRate = roadWetIntensity > 0.12 && save.settings.particles !== 'off'
-      ? 46 * roadWetIntensity * (q === 'low' ? 0.35 : q === 'medium' ? 0.7 : 1) : 0;
+      ? 46 * roadWetIntensity * (q === 'low' ? 0.35 : q === 'medium' ? 0.7 : q === 'ultra' ? 1.4 : 1) : 0; // v1.13 Step 4: Ultra splashes denser
     if (save.settings.particles === 'low') splashRate *= 0.5;
     if (save.settings.reduceMotion || save.settings.weatherMode === 'calm') splashRate *= 0.6;
-    updateSplashes(dt, dz, playing ? splashRate : 0);
-    updatePuddles(dt, dz, save.settings.particles === 'off' ? 0 : roadWetIntensity);
+    if (present) {
+      updateSplashes(pdt, pdz, playing ? splashRate : 0);
+      updatePuddles(pdt, pdz, save.settings.particles === 'off' ? 0 : roadWetIntensity);
+    }
   }
   // --- coins (only move/collect while driving)
   coinSpawnDist -= G.speedMs * dt;
@@ -15925,8 +17218,10 @@ function update(dt) {
   for (const c of coins) {
     if (!c.active) continue;
     if (playing) c.mesh.position.z += dz;
-    c.mesh.position.y = roadHeightAtZ(c.mesh.position.z) + 0.55 + (c.arcY || 0); // Task C + Task H coin arcs
-    c.mesh.rotation.y += dt * 4;
+    if (present) {
+      c.mesh.position.y = roadHeightAtZ(c.mesh.position.z) + 0.55 + (c.arcY || 0); // Task C + Task H coin arcs
+      c.mesh.rotation.y += pdt * 4;
+    }
     if (playing && PU.magnet > 0 && Math.abs(c.mesh.position.z) < 9 && Math.abs(c.mesh.position.x - G.x) < 9) {
       // Coin Magnet (R-15): coins home to the car at range. The pull must
       // beat the treadmill (dz) or a coin just hovers ahead of the car.
@@ -15949,7 +17244,7 @@ function update(dt) {
       burstAt(G.x, G.roadY + 0.7, 0, 0xffc93c, 14); vibrate(10); // R-39: coin burst + haptic tick
     } else if (c.mesh.position.z > 20) { c.active = false; c.mesh.visible = false; }
   }
-  syncCoins(); // Task F instanced coins
+  if (present) syncCoins(); // Task F instanced coins (once/frame)
   // --- power-ups (R-15): spawn ahead, collect on touch, show timer in HUD ---
   powerupSpawnDist -= G.speedMs * dt;
   if (playing && powerupSpawnDist <= 0) { spawnPowerup(-365); powerupSpawnDist = srnd(180, 320); }
@@ -15999,19 +17294,18 @@ function update(dt) {
   // Math.random event timer. Actors treadmill inside updateWorldActors.
   if (playing) updateWorldDirector(dt, dz);
   else if (dz > 0) updateWorldActors(dt, dz); // lingering actors finish passing on coast
-  updateExtras(dt, dz, playing, brake); // Task H pooled extras + tracking
-  updateDayNight(); // Task H distance day/night cycle (holds/events win)
+  updateExtras(dt, dz, playing, brake); // Task H pooled extras + tracking (gameplay: per step)
+  if (present) updateDayNight(); // Task H distance day/night cycle (holds/events win)
   // Phase 6 (R-42): gradual day/night — the value lerps toward its target,
   // so a sunset or a sandstorm dim never snaps the visibility.
-  if (todCurrent !== todTarget) {
+  if (present && todCurrent !== todTarget) {
     // WD-024/046: dusk falls gently, dawn returns over ~8 s (no snap).
-    const todRate = todTarget > todCurrent ? dt * 0.09 : dt * 0.16;
+    const todRate = todTarget > todCurrent ? pdt * 0.09 : pdt * 0.16;
     todCurrent += THREE.MathUtils.clamp(todTarget - todCurrent, -todRate, todRate);
     applyTimeOfDay(todCurrent);
   }
-  if (playing) applyWeatherVisuals(0); // weather fog/light wins over tod
-  updateFireflies(dz);
-  updateAmbientLife(dt, dz); // WD-066/067
+  if (present && playing) applyWeatherVisuals(0); // weather fog/light wins over tod
+  if (present) { updateFireflies(pdz); updateAmbientLife(pdt, pdz); } // WD-066/067
   // --- traffic (frozen on the menu street shot; sparse in Free Drive)
   trafficTimer -= dt;
   if (trafficTimer <= 0 && playing && !NO_TRAFFIC) {
@@ -16048,7 +17342,7 @@ function update(dt) {
     // v1.9.0: reused scratch array (was filter()+sort alloc every frame).
     const aheadFirst = _trafficAhead; aheadFirst.length = 0;
     for (const t of trafficPool) if (t.active) aheadFirst.push(t);
-    aheadFirst.sort((a, b) => a.z - b.z);
+    aheadFirst.sort(_trafficZCmp); // v1.13 Step 2: no per-step closure
     // Phase F fairness (run-7 bot: pace-car hole): the difficulty ramp /
     // Easy / slow-mo multipliers used to be applied in the movement loop
     // AFTER this pre-pass, but pace cars skip the ramp — so a car capped
@@ -16104,16 +17398,102 @@ function update(dt) {
       t._effSpeed = eff;
     }
   }
+  // v1.13 Step 5: safe signalled lane changes. A vehicle blocked by a
+  // slower one ahead may signal (1.6 s, amber lamps) then glide to an
+  // adjacent lane over 3.2 s. Fairness is preserved by construction:
+  // never into the event reserved free lane, never in Convoy Dodge
+  // (its open-lane promise is absolute), never beside/close ahead of
+  // the player, target lane clear 45 m ahead / 30 m behind, no other
+  // vehicle within 16 m in another lane (no 3-lane wall slice), no
+  // parked car within 30 m on the target side in the city, long/heavy
+  // types (bus/truck/snowplough) and pace cars never change. During
+  // the move the following caps already see the true x, so the car
+  // counts against both lanes. Cooldown 14-24 s: occasional, no weave.
+  if (playing) {
+    const reserved = (eventActive && eventActive.effectStarted &&
+      EVENT_DEFS[eventActive.type] && EVENT_DEFS[eventActive.type].needsFreeLane)
+      ? eventActive.freeLane : null;
+    for (const t of trafficPool) {
+      if (!t.active || t._pace) continue;
+      if (t._laneCooldown > 0) t._laneCooldown -= dt;
+      if (t._lanePhase === 'signal') {
+        // Abort the signal if the world changed under it.
+        let abort = reserved !== null && Math.abs(t._laneTo - reserved) < 1;
+        if (!abort) for (const o of trafficPool) {
+          if (o === t || !o.active) continue;
+          if (Math.abs(o.group.position.x - t._laneTo) < 1.6 && o.z < t.z + 24 && o.z > t.z - 40) { abort = true; break; }
+        }
+        if (!abort && Math.abs(G.x - t._laneTo) < 1.6 && t.z > -60) abort = true;
+        if (abort) { t._lanePhase = ''; t._laneCooldown = 6; continue; }
+        t._laneT += dt;
+        if (t._laneT >= 1.6) { t._lanePhase = 'move'; t._laneT = 0; }
+        continue;
+      }
+      if (t._lanePhase === 'move') {
+        t._laneT += dt;
+        const f = Math.min(1, t._laneT / 3.2);
+        const e = f * f * (3 - 2 * f); // smoothstep glide
+        t.group.position.x = t._laneFrom + (t._laneTo - t._laneFrom) * e;
+        t.group.rotation.y = -t._laneDir * 0.05 * Math.sin(f * Math.PI);
+        if (f >= 1) {
+          t._lanePhase = ''; t.group.rotation.y = 0;
+          t._laneCooldown = 14 + Math.random() * 10;
+        }
+        continue;
+      }
+      // Decision: blocked by a slower vehicle in the same lane?
+      if (t._laneCooldown > 0 || G.mode === 'convoy') continue;
+      if (t._type === 'bus' || t._type === 'truck' || t._type === 'snowplough') continue;
+      if (t.z > -25 || t.z < -175) continue; // readable window, never beside the player
+      if (t._effSpeed == null || t._effSpeed > t.speedKmh * 0.92) continue; // not actually held up
+      let blocker = null;
+      for (const o of trafficPool) {
+        if (o === t || !o.active || o.z >= t.z) continue;
+        if (Math.abs(o.group.position.x - t.group.position.x) < 1 && t.z - o.z < 40
+            && o.speedKmh < t.speedKmh - 8) { blocker = o; break; }
+      }
+      if (!blocker) continue;
+      if (Math.random() > dt * 0.5) continue; // occasional, not instant
+      const curLane = LANES.reduce((a, b) => Math.abs(b - t.group.position.x) < Math.abs(a - t.group.position.x) ? b : a, LANES[0]);
+      const options = LANES.filter(l => Math.abs(Math.abs(l - curLane) - 3.5) < 0.1
+        && (reserved === null || Math.abs(l - reserved) >= 1));
+      // Prefer the lane away from the blocker side / emptier side.
+      for (const target of options) {
+        let clear = true;
+        for (const o of trafficPool) {
+          if (o === t || !o.active) continue;
+          const ox = o.group.position.x;
+          if (Math.abs(ox - target) < 1.6 && o.z < t.z + 30 && o.z > t.z - 45) { clear = false; break; }
+          if (o._lanePhase && Math.abs(o._laneTo - target) < 1) { clear = false; break; }
+          // No 3-lane wall slice: nobody else level with us in any lane.
+          if (o !== blocker && Math.abs(o.z - t.z) < 16 && Math.abs(ox - curLane) >= 1) { clear = false; break; }
+        }
+        if (!clear) continue;
+        if (currentMap.id === 'city' && Math.abs(target) > 1) {
+          for (const m of parkedCars) {
+            const pz = (m.parent ? m.parent.position.z : 0) + m.position.z;
+            if (Math.sign(m.position.x) === Math.sign(target) && Math.abs(pz - t.z) < 30) { clear = false; break; }
+          }
+          if (!clear) continue;
+        }
+        if (Math.abs(G.x - target) < 1.6 && t.z > -60) continue; // never cut in on the player
+        t._lanePhase = 'signal'; t._laneT = 0;
+        t._laneFrom = t.group.position.x; t._laneTo = target;
+        t._laneDir = Math.sign(target - curLane);
+        break;
+      }
+    }
+  }
   // v1.8 Phase 3: police/ambulance light bars alternate (steady under
   // reduceMotion). Shared template materials — value writes only.
-  {
+  if (present) {
     const phase = save.settings.reduceMotion ? -1 : Math.floor(G.time * 2.2) % 2;
     for (const m of trafficBlinkMats.red) m.color.setHex(0xff2a22).multiplyScalar(phase === 0 ? 1.7 : phase === 1 ? 0.5 : 1.1);
     for (const m of trafficBlinkMats.blue) m.color.setHex(0x2a6bff).multiplyScalar(phase === 1 ? 1.7 : phase === 0 ? 0.5 : 1.1);
   }
   for (const t of trafficPool) {
     if (!t.active) continue;
-    if (G.state === 'menu') continue;
+    if (G.state === 'menu' || G.state === 'splash') continue;
     const prevZ = t.z;
     // _effSpeed is already the final speed (ramp / Easy / slow-mo folded
     // into the pre-pass, so the following caps compare final speeds —
@@ -16134,6 +17514,15 @@ function update(dt) {
       t.brakeMat.color.setScalar(idle + 1.45 * t._brakeLevel); // v1.12 VS-155 clear brake step
     }
     if (t._detail) t._detail.visible = Math.abs(t.z) < (effectiveQuality() === 'low' ? 75 : 110); // v1.12 SY-075
+    // v1.13 Step 5 indicator lamps: blink on the signalling side
+    // (steady under Reduce Motion); mesh only drawn near/signalling.
+    if (t._indicators) {
+      const signalling = !!t._lanePhase;
+      t._indicators.visible = signalling || Math.abs(t.z) < 110;
+      t.indMat.userData.uIndSide.value = signalling ? -t._laneDir : 0;
+      t.indMat.userData.uIndOn.value = signalling
+        ? (save.settings.reduceMotion ? 1 : ((G.time * 1.6) % 1 < 0.55 ? 1 : 0)) : 0;
+    }
     // Task H plough snow spray off the blade (pooled bursts; off on Low).
     if (playing && t._type === 'snowplough' && !extrasLow() && save.settings.particles !== 'off' && Math.random() < dt * 7) {
       burstAt(t.group.position.x + 1.7, t.group.position.y + 0.45, t.z - t.halfLen, 0xe8f2fa, 2);
@@ -16163,7 +17552,7 @@ function update(dt) {
         // m6: no live bestRunCoins update here — recordRunEnd() owns it.
         save.stats.totalNearMisses = (save.stats.totalNearMisses || 0) + 1;
         popup(tr('hud.nearMissPop', { n: bonus, x: bonus / 25 })); blip(300 * (1 + G.combo * 0.12), 640 * (1 + G.combo * 0.12), 0.22, 'triangle', 0.045); whooshSoft(); // v1.9.1 soft vibrate(30);
-        showCaption(`Near miss! +${bonus} coins.`);
+        showCaption(t('caption.nearMiss', { n: bonus }));
         if (tutorialStep === 4) advanceTutorial();
         refreshComboHud();
       }
@@ -16184,13 +17573,13 @@ function update(dt) {
         // mode, not a run-ending crash. GP-090: Free Drive bumps are free.
         G.speedMs = Math.min(G.speedMs, Math.max(8.3, effSpeedKmh / 3.6)); G.kmh = G.speedMs * 3.6;
         popup(tr('hud.bump'), true); crashSound();
-        showCaption('Bump — traffic hit!');
+        showCaption(t('caption.bumpTraffic'));
         G.invuln = 2;
       } else if (G.mode === 'mission') { missionFailed('You crashed into traffic.'); return; }
       else if (G.mode === 'timetrial') { timeTrialFailed('You crashed into traffic.'); return; }
       else { gameOver(); return; }
     }
-    if (t.z > 30 || t.z < -420) { t.active = false; t.group.visible = false; } // GP-041 recycle cars left far ahead of a slow/stopped player
+    if (t.z > 30 || t.z < -420) { t.active = false; t.group.visible = false; resetTrafficLane(t); } // GP-041 recycle
   }
   // --- Audit C1: parked cars (city only) — they were never in any collision
   // path, so the player drove straight through them. Same AABB approach as
@@ -16209,7 +17598,7 @@ function update(dt) {
         else if (G.mode === 'freedrive' || G.kmh < 15) { // GP-047/090 gentle bump, free in Free Drive
           G.speedMs = Math.min(G.speedMs, 8.3); G.kmh = G.speedMs * 3.6;
           popup(tr('hud.bump'), true); crashSound();
-          showCaption('Bump — parked car hit!');
+          showCaption(t('caption.bumpParked'));
           G.invuln = 2;
         } else if (G.mode === 'mission') { missionFailed('You crashed into a parked car.'); return; }
         else if (G.mode === 'timetrial') { timeTrialFailed('You crashed into a parked car.'); return; }
@@ -16219,9 +17608,10 @@ function update(dt) {
   }
   // --- Phase 3: live mission / time-trial detection (completes or fails the run)
   if (playing && checkModeProgress(dt)) return;
-  // --- car visuals
-  if (G.state !== 'menu' || (SHOT !== 'street' && SHOT !== 'closeup')) carGroup.position.x = G.x;
-  const spin = (G.speedMs / wheelRadius) * dt;
+  // --- car visuals (v1.13 Step 2: presentation, once per rendered frame)
+  if (present) {
+  if ((G.state !== 'menu' && G.state !== 'splash') || (SHOT !== 'street' && SHOT !== 'closeup')) carGroup.position.x = G.x;
+  const spin = (G.speedMs / wheelRadius) * pdt;
   for (const k of ['FL', 'FR', 'RL', 'RR']) {
     const w = wheels[k]; if (!w) continue;
     w.rotation.x += spin;
@@ -16232,23 +17622,39 @@ function update(dt) {
     _steerQ.setFromAxisAngle(_zAxis, -G.steer * 2.1); // GP-024 cockpit wheel matches the touch wheel's lock
     steeringWheel.quaternion.copy(steeringBaseQuat).multiply(_steerQ);
   }
-  updateVehicleLights(dt, brake, gas, playing); // v1.8 Phase 3
+  updateVehicleLights(pdt, brake, gas, playing); // v1.8 Phase 3
   // Task C: body pitches with the road slope (nose up uphill) plus the
   // accel/brake suspension squat. The live cluster is anchored on
   // carBody, so it pitches with the dash exactly as before.
   const pitch = THREE.MathUtils.clamp(-accel * 0.004 + (brake ? 0.02 : 0), -0.035, 0.035) + Math.atan(G.slope) + extrasAirPitch() // GP-055;
   const roll = THREE.MathUtils.clamp(G.steer * 0.035, -0.04, 0.04);
-  carBody.rotation.x += (pitch - carBody.rotation.x) * Math.min(1, dt * 5);
+  carBody.rotation.x += (pitch - carBody.rotation.x) * Math.min(1, pdt * 5);
   // GP-029/VS-140: suspension — body height lags roadY changes (crest
   // lightness, dip compression), capped so wheels never visibly float.
   if (carBody.userData._springY === undefined) carBody.userData._springY = G.roadY;
-  carBody.userData._springY += (G.roadY - carBody.userData._springY) * Math.min(1, dt * 6);
+  carBody.userData._springY += (G.roadY - carBody.userData._springY) * Math.min(1, pdt * 6);
   carBody.position.y = THREE.MathUtils.clamp(carBody.userData._springY - G.roadY, -0.09, 0.09)
     * (save.settings.reduceMotion ? 0.3 : 1);
-  carBody.rotation.z += (roll - carBody.rotation.z) * Math.min(1, dt * 5);
+  carBody.rotation.z += (roll - carBody.rotation.z) * Math.min(1, pdt * 5);
+  // v1.13 Step 5 wheel counter-suspension: tyres stay planted while
+  // the body springs/pitches/rolls — each wheel counter-moves against
+  // body spring + pitch (by axle z) + roll (by side x), capped so the
+  // tyre never leaves the arch. Presentation only; physics unchanged.
+  {
+    const suspPitch = carBody.rotation.x - Math.atan(G.slope);
+    for (const k of ['FL', 'FR', 'RL', 'RR']) {
+      const w = wheels[k]; if (!w || !w.userData._basePos) continue;
+      const b = w.userData._basePos;
+      const off = THREE.MathUtils.clamp(
+        -carBody.position.y * 0.72 - suspPitch * b.z * 0.55 - carBody.rotation.z * b.x * 0.5,
+        -0.07, 0.07);
+      w.position.y = b.y + off;
+      w.userData._suspOff = off;
+    }
+  }
   refreshSteeringWheel(); // v1.9.2: real wheel rotor follows steering + springs back
   // --- sun follows the car (shadows stay under/behind it)
-  sun.position.set(G.x + SUN_DIR.x * 170, G.roadY + SUN_DIR.y * 170, SUN_DIR.z * 170);
+  sun.position.set(G.x + LIGHT_DIR.x * 170, G.roadY + LIGHT_DIR.y * 170, LIGHT_DIR.z * 170); // v1.13 Step 4: moon handover at night
   sun.target.position.set(G.x, G.roadY, -32); // v1.8: shadow frustum centred ahead of the car
   sun.target.updateMatrixWorld();
   // Phase B: contact shadow stays glued under the car (Task C: on the
@@ -16258,13 +17664,18 @@ function update(dt) {
   updateFarGround(); // v1.9.1: ribbon follows the road profile (throttled)
   setAmbientBaseY(G.roadY);
   updateGhostMesh();
-  // --- camera
+  } // end present: car visuals
+  // --- camera (v1.13 Step 2: presentation, once per rendered frame;
+  // easing uses pdt, the accumulated frame time, so feel is unchanged)
+  if (present) {
   // The menu idle bob (below) must never leak into a run.
   // Task C: the car sits exactly on the road height everywhere.
-  if (G.state !== 'menu') carGroup.position.y = G.roadY + extrasAirY(); // Task H ramp hop (visual only)
+  if (G.state !== 'menu' && G.state !== 'splash') carGroup.position.y = G.roadY + extrasAirY(); // Task H ramp hop (visual only)
   // Phase F: FOV eases toward its target instead of snapping, so switching
   // chase <-> cockpit glides (62 cockpit vs 65-72 chase) instead of jumping.
   let targetFov = camera.fov;
+  let targetNear = 0.1, targetFar = 1200; // v1.13: cockpit tightens both (below)
+  const cockpitCam = save.settings.camera === 'cockpit' && (G.state === 'playing' || G.state === 'paused');
   if (SHOT === 'street') {
     camera.position.set(0, G.roadY + 2.6, 18);
     camera.lookAt(0, G.roadY + 1.0, -60);
@@ -16287,13 +17698,22 @@ function update(dt) {
     camera.position.set(3.4, G.roadY + 1.5, -5.4);
     camera.lookAt(0, G.roadY + 0.75, 0.4);
     targetFov = 50;
-  } else if (G.state === 'menu' || SHOT === 'menu') {
+  } else if (G.state === 'menu' || G.state === 'splash' || SHOT === 'menu') {
     // Redesign Phase B: cinematic showcase — a slow front-three-quarter
     // sweep (never a dead rear/front view), low camera, gentle vertical
     // drift; reduceMotion parks at the fixed hero angle. The car faces -Z,
     // so the camera sits on the -Z (front) side.
-    const ta = save.settings.reduceMotion ? 0.55 : 0.55 + Math.sin(G.time * 0.10) * (save.settings.comfortCam ? 0.28 : 0.45); // v1.12 comfort
-    const orbitR = 6.8 + (currentCar.length - 3.59) * 0.5; // longer cars need a wider orbit
+    // v1.13 Step 3 splash: a slow cinematic fly-around of the player's car
+    // in the live sunset scene (same orbit, wider arc + gentle dolly).
+    // Cheap on Low: the arc slows to the menu sweep; Reduce Motion parks
+    // at the hero angle (static splash). No extra scene, no extra calls.
+    const splash = G.state === 'splash';
+    const lowQ = effectiveQuality() === 'low';
+    const ta = save.settings.reduceMotion ? 0.55
+      : splash && !lowQ ? 0.55 + Math.sin(G.time * 0.07) * 0.85
+      : 0.55 + Math.sin(G.time * (splash ? 0.06 : 0.10)) * (save.settings.comfortCam ? 0.28 : 0.45); // v1.12 comfort
+    const orbitR = 6.8 + (currentCar.length - 3.59) * 0.5
+      + (splash && !save.settings.reduceMotion && !lowQ ? Math.sin(G.time * 0.11) * 0.7 : 0); // longer cars need a wider orbit
     camera.position.set(Math.sin(ta) * orbitR,
       G.roadY + (save.settings.reduceMotion ? 1.9 : 1.9 + Math.sin(G.time * 0.5) * 0.08),
       -Math.cos(ta) * orbitR);
@@ -16305,22 +17725,40 @@ function update(dt) {
     // Cockpit: driver's eye inside the car — dashboard + steering wheel in
     // view, road ahead through the (hidden) windshield. The exterior shell
     // is hidden by refreshCockpitVisibility() so it never blocks the view.
-    const k = 1 - Math.exp(-dt * 10); // v1.11 frame-rate-independent ease
+    const k = 1 - Math.exp(-pdt * 10); // v1.11 frame-rate-independent ease
+    // v1.13 Step 1: gentle head sway + look-into-turn. The head leans a
+    // few cm into the steer and the gaze leads into the turn, scaled by
+    // speed (nothing when parked). Comfort Camera halves it, Reduce
+    // Motion removes it — the v1.12 comfort defaults do not regress.
+    const motionScale = save.settings.reduceMotion ? 0 : save.settings.comfortCam ? 0.5 : 1;
+    if (camera.userData._headSteer === undefined) camera.userData._headSteer = 0;
+    camera.userData._headSteer += (G.steer - camera.userData._headSteer) * (1 - Math.exp(-pdt * 5));
+    const headSteer = camera.userData._headSteer * motionScale * Math.min(1, G.kmh / 80);
+    const eyeX = G.x + cockpitEye.x + headSteer * 0.035; // lean into the turn
     // v1.12 RT-006: never glide through the seats — snap when far (camera
     // switch), ease only for small in-cockpit motion.
-    if (Math.abs(camera.position.z - cockpitEye.z) > 2 || Math.abs(camera.position.x - (G.x + cockpitEye.x)) > 2) {
-      camera.position.x = G.x + cockpitEye.x; camera.position.z = cockpitEye.z;
+    if (Math.abs(camera.position.z - cockpitEye.z) > 2 || Math.abs(camera.position.x - eyeX) > 2) {
+      camera.position.x = eyeX; camera.position.z = cockpitEye.z;
     }
-    camera.position.x += (G.x + cockpitEye.x - camera.position.x) * k;
+    camera.position.x += (eyeX - camera.position.x) * k;
     // Task C: eye height is glued to the road (no vertical lag, or the
     // dash would swallow the eye on a climb); look-ahead aims at the
     // road height 20 m ahead so crests read naturally.
     camera.position.y = G.roadY + cockpitEye.y + (carBody.position.y || 0) * 0.5; // GP-031 eye rides the suspension
     camera.position.z += (cockpitEye.z - camera.position.z) * k;
     if (camera.userData._lookX === undefined) camera.userData._lookX = G.x * 0.85;
-    camera.userData._lookX += (G.x * 0.85 - camera.userData._lookX) * (1 - Math.exp(-dt * 8)); // GP-031 no yaw swim
+    // Look-into-turn: gaze target leads ~2.2 m sideways at full steer
+    // (~6 deg at 20 m; ~3 deg under Comfort), eased like the lane follow.
+    const lookTargetX = G.x * 0.85 + headSteer * 2.2;
+    camera.userData._lookX += (lookTargetX - camera.userData._lookX) * (1 - Math.exp(-pdt * 8)); // GP-031 no yaw swim
     camera.lookAt(camera.userData._lookX, roadHeightAtZ(-20) + 0.82, -20);
-    targetFov = 62; // v1.12 RT-007 a touch wider, less pillar dominance
+    camera.rotation.z += -headSteer * 0.018; // slight head tilt into the turn
+    // v1.13 Step 1 (brief 70-80): 72 base under Comfort (default ON, the
+    // headache-safe choice), 74 otherwise; aspect floor 70 below keeps
+    // ultrawide phones in range. Pillars/roof no longer eat the frame.
+    targetFov = save.settings.comfortCam ? 72 : 74;
+    targetNear = 0.05; // brief ~0.05: dash/wheel headroom, less z-fighting
+    targetFar = 900; // still clears the r=700 sky; better depth precision
   } else {
     // Phase F: chase sits closer than before (z 5.9 -> 5.4 + 0.45/len-m,
     // y 2.7 -> 2.55 + 0.15/len-m, per car length) so the short Pocket Rocket no
@@ -16333,7 +17771,7 @@ function update(dt) {
     // 30 fps Low and 120 Hz PC feel identical. Speed feel is FOV +
     // grade vignette only — no motion blur/DOF (visibility first).
     const comfort = save.settings.comfortCam && !save.settings.reduceMotion;
-    const k = 1 - Math.exp(-dt * (comfort ? 3.8 : 4.5)); // v1.12 comfort: calmer follow
+    const k = 1 - Math.exp(-pdt * (comfort ? 3.8 : 4.5)); // v1.12 comfort: calmer follow
     const tx = G.x * 0.62 + G.steer * (comfort ? 0.18 : 0.35); // v1.12 comfort: less steering lead
     // v1.12 RT-006: snap back to chase framing instead of gliding through the car
     if (Math.abs(camera.position.z - (5.65 + (currentCar.length - 3.59) * 0.45)) > 3) {
@@ -16343,7 +17781,7 @@ function update(dt) {
     camera.position.x += (tx - camera.position.x) * k;
     // Task C: chase height follows the road (faster vertical ease so a
     // climb never leaves the camera buried in the crest behind).
-    camera.position.y += (G.roadY + 2.42 + (currentCar.length - 3.59) * 0.22 - camera.position.y) * (1 - Math.exp(-dt * 7)); // VS-139 per-car framing
+    camera.position.y += (G.roadY + 2.42 + (currentCar.length - 3.59) * 0.22 - camera.position.y) * (1 - Math.exp(-pdt * 7)); // VS-139 per-car framing
     camera.position.z += (5.65 + (currentCar.length - 3.59) * 0.45 - camera.position.z) * k;
     // Ground clamp: never sink into a crest behind the car.
     const camFloor = roadHeightAtZ(camera.position.z) + 1.6; // GP-030 never bury in the rise
@@ -16354,13 +17792,19 @@ function update(dt) {
     targetFov = 63.5 + Math.min(1, G.kmh / stats.topKmh) * (comfort ? 4 : 6.5);
     if (NITRO.active > 0) targetFov += comfort ? 1.5 : 3; // nitro FOV kick (cheap motion feel)
   }
-  targetFov = aspectAdjustedFov(targetFov); // Task F: no stretch/crop at any aspect
-  if (save.settings.reduceMotion) targetFov = Math.min(targetFov, 65); // R-39: no FOV kick
-  camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * (save.settings.comfortCam ? 3 : 6))); // v1.12 comfort: slower FOV breathing
+  targetFov = cockpitCam ? aspectAdjustedFov(targetFov, 70) : aspectAdjustedFov(targetFov); // Task F: no stretch/crop at any aspect
+  // R-39: no FOV kick under Reduce Motion. The cockpit's static wider
+  // FOV is framing, not motion, so it caps at 72 there (chase stays 65).
+  if (save.settings.reduceMotion) targetFov = Math.min(targetFov, cockpitCam ? 72 : 65);
+  if (camera.near !== targetNear || camera.far !== targetFar) {
+    camera.near = targetNear; camera.far = targetFar;
+    camera.updateProjectionMatrix();
+  }
+  camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-pdt * (save.settings.comfortCam ? 3 : 6))); // v1.12 comfort: slower FOV breathing
   // Phase 6 (R-39): screen shake, applied after lookAt so it offsets the
   // settled camera; decays linearly. Reduce Motion disables it.
   if (shakeT > 0) {
-    shakeT -= dt;
+    shakeT -= pdt;
     if (!save.settings.reduceMotion) {
       // v1.12 UR-001: smooth deterministic shake (was per-frame random
       // jitter — a headache contributor), halved under Comfort Camera.
@@ -16376,15 +17820,23 @@ function update(dt) {
   // then). Only rebuild when it actually moved; resize still rebuilds
   // directly in its own handler.
   if (Math.abs(camera.fov - lastAppliedFov) > 0.01) { lastAppliedFov = camera.fov; camera.updateProjectionMatrix(); }
+  } // end present: camera
   // --- HUD (Phase 5 layout — per mode: top-left objective + live progress,
   // top-centre checkpoint progress + timer only where relevant, top-right speed)
-  if (G.state === 'playing' || G.state === 'paused') {
+  if (present && (G.state === 'playing' || G.state === 'paused')) {
     // Redesign Phase F: cached HUD writes — the old block rewrote
     // textContent / innerHTML on EVERY frame, so the objective chip's
     // innerHTML was rebuilt and style-recalculated 60x/s even when
     // nothing had changed. Values are only written when they change;
     // the strings the player sees are identical.
-    hudText('speed-val', 'speed', displaySpeed(G.kmh).value);
+    hudText('speed-val', 'speed', displaySpeedValue(G.kmh));
+    // v1.13 Step 1: high-speed notification mode (CSS shrinks the strip;
+    // the toast policy defers/shortens). Change-only class write.
+    const drivingFast = G.state === 'playing' && G.kmh >= 120;
+    if (hudCache.drivingFast !== drivingFast) {
+      hudCache.drivingFast = drivingFast;
+      document.body.classList.toggle('driving-fast', drivingFast);
+    }
     if (clusterPlane.visible) drawCluster(); // Phase A (A5): live needles
     // v1.8 Phase 6: coin pill pops when the count goes UP (pickup).
     // Change-only, like every HUD write here; reduceMotion kills the
@@ -16430,6 +17882,14 @@ function update(dt) {
         if (aOn || lOn) assistEl.textContent = [aOn ? t('hud.laneAssist') : '', lOn ? t('hud.speedLimit', { n: Math.floor(stats.topKmh * 0.72) }) : ''].filter(Boolean).join(' · ');
       }
     }
+    // v1.13 Step 2 (A-2): objective/mission/timer/map strings are built
+    // at 5 Hz (or instantly on mode/map/language/mission change) instead
+    // of every frame before the hudHTML cache check. Timer still ticks
+    // each second; objective distance steps are 0.1 km / whole metres.
+    const objKey = G.mode + '|' + currentMap.id + '|' + save.settings.language + '|' + (G.mission ? G.mission.id : '');
+    const objDue = hudCache.objKey !== objKey || G.time - (hudCache.objAt || -1) >= 0.2;
+    if (objDue) {
+    hudCache.objKey = objKey; hudCache.objAt = G.time;
     hudHTML('hud-map', 'map', `${ICON_PIN} <b>${currentMap.name}</b> · ${modeName}`);
     const objEl = $('hud-objective'), timerEl = $('hud-timer'), missionEl = $('hud-mission');
     if (G.mode === 'mission' && G.mission) {
@@ -16489,18 +17949,21 @@ function update(dt) {
       hudCache.objFade = objFade;
       objEl.classList.toggle('hud-objective-faded', objFade);
     }
+    } // end objDue (5 Hz objective strings; objFade evaluated there too)
     const comboEl = $('hud-combo');
     if (hudCache.comboOp !== (G.combo > 1 ? 1 : 0)) { hudCache.comboOp = G.combo > 1 ? 1 : 0; comboEl.style.opacity = hudCache.comboOp; }
     if (typeof hudCache.comboVal === 'number' && G.combo > hudCache.comboVal && G.combo > 1) {
       comboEl.classList.remove('pop'); void comboEl.offsetWidth; comboEl.classList.add('pop');
     }
     hudCache.comboVal = G.combo;
-    hudText('hud-combo', 'combo', t('hud.combo', { n: G.combo }));
+    if (hudCache.comboTxt !== G.combo) { hudCache.comboTxt = G.combo; hudText('hud-combo', 'combo', t('hud.combo', { n: G.combo })); }
   }
-  updateEffects(dt, stormDust ? 'dust' : currentMap.particles, G.time, dz); // v1.9.1: dz scrolls ambient/burst with the world // R-42: sandstorm forces dust
-  updateRain(dt, dz);
-  updateAudio(dt);
-  if (playing && (++G.frame % 120 === 0)) checkAchievements(); // GP-106
+  if (present) { // v1.13 Step 2: particles/rain/audio once per frame (pdt/pdz totals)
+    updateEffects(pdt, stormDust ? 'dust' : currentMap.particles, G.time, pdz); // R-42: sandstorm forces dust
+    updateRain(pdt, pdz);
+    updateAudio(pdt);
+    if (playing && (++G.frame % 120 === 0)) checkAchievements(); // GP-106
+  }
 }
 
 // Redesign Phase F: HUD write cache (see the HUD block in update()) +
@@ -16524,7 +17987,7 @@ function addShake(amp, dur) { shakeAmp = Math.max(shakeAmp, amp); shakeDur = dur
 // on slow phones). Now real time accumulates and the sim advances in
 // exact 1/60 s slices, so physics is frame-rate independent: a 6 s
 // full-throttle run covers the same distance at 10 fps as at 60 fps.
-// MAX_STEPS caps the catch-up per rendered frame (7 steps = 0.117 s of
+// MAX_STEPS caps the catch-up per rendered frame (5 steps = 0.083 s of
 // sim): at ~9 fps and above the sim keeps up exactly; below that it
 // slows gracefully instead of spiralling (too many steps per frame).
 // Leftover debt beyond the cap is dropped, never banked. Rendering still
@@ -16567,6 +18030,7 @@ function frame() {
   lastFrameNow = nowMs;
   adaptiveSample(rawDt);
   dynSample(rawDt); // Task F dynamic resolution
+  safetyNetSample(rawDt); // v1.13 Step 2 FPS<30 safety net
   benchSample(rawDt); // Task F first-launch weak-device check
   frameMsRing[frameMsIdx] = Math.min(rawDt, 0.25) * 1000; // Task F perf ring
   frameMsIdx = (frameMsIdx + 1) % frameMsRing.length;
@@ -16588,9 +18052,15 @@ function frame() {
       fpsFrames = 0; fpsAccumMs = 0;
     }
   }
+  updateWind(Math.min(rawDt, 0.1)); // v1.13 Step 5 vegetation sway
   simAccumulator += Math.min(clock.getDelta(), 0.25);
+  // v1.13 Step 2: presentation runs on the LAST step of this frame only
+  // (see update()). Garage steps present every step (showroom orbit).
+  presentFrameSteps = Math.min(MAX_STEPS, Math.floor(simAccumulator / STEP));
+  presentStepIdx = 0;
   let steps = 0;
   while (simAccumulator >= STEP && steps < MAX_STEPS) { stepOnce(STEP); simAccumulator -= STEP; steps++; }
+  presentFrameSteps = 0; presentStepIdx = 0;
   if (simAccumulator >= STEP) simAccumulator = 0; // drop uncatchable debt
   renderer.info.reset();
   if (G.state === 'garage' || G.state === 'upgrades' || G.state === 'customise' || G.state === 'photo') {
@@ -16613,7 +18083,14 @@ function frame() {
       _mirrorBB.getCenter(_mirrorC);
       camera.updateMatrixWorld();
       const lp = camera.worldToLocal(_mirrorC);
-      if (lp.z < -0.05) { const t = -0.82 / lp.z; mirrorGroup.position.set(lp.x * t, lp.y * t, -0.82); }
+      if (lp.z < -0.05) {
+        const t = -0.82 / lp.z;
+        // v1.13 Step 1: per-car aim, clamped to the headliner safe zone so
+        // the live mirror never floats far right/low over the scenery.
+        mirrorGroup.position.set(
+          Math.max(0.02, Math.min(0.48, lp.x * t)),
+          Math.max(0.14, Math.min(0.38, lp.y * t)), -0.82);
+      }
     }
     renderMirror(); // Phase A (A5): rear view into the mirror texture (cockpit only)
     // v1.12 VS-001/SY-081: Low renders DIRECT to the canvas. Bloom and
@@ -18388,7 +19865,7 @@ $('btn-break-ok').onclick = () => { $('break-reminder').classList.add('hidden');
 $('btn-break-keep').onclick = () => { $('break-reminder').classList.add('hidden'); showToast(t('msg.breakKeep')); };
 $('btn-revive').onclick = () => { const r = reviveRun(); showToast(r.reason); };
 $('btn-easy-offer').onclick = () => { save.settings.easyMode = true; persistSave(); applySettings(); refreshSettings(); showToast(t('msg.easyOn')); };
-$('btn-tutorial-skip').onclick = () => endTutorial(false);
+$('btn-tutorial-skip').onclick = () => { save.tutorialDone = true; persistSave(); endTutorial(false); }; // v1.13: explicit skip = done (no resume nag)
 $('btn-replay-tutorial').onclick = () => { save.tutorialDone = false; persistSave(); setState('menu'); startRun(); setTimeout(startTutorial, 500); };
 // PWA install (R-45, v1.7.0 Task E): the install flow (deferred prompt,
 // iOS steps card, installed-state hiding) is owned by the plain PWA
@@ -18512,7 +19989,7 @@ _bindToggle('set-piptips', 'pipTips', 'settings.pipTips'); // Phase B: Pip is an
 
 // ================= BOOT =================
 window.__game = {
-  G, input, carGroup, camera, startRun, setState, isPortrait, gameOver, togglePause, // Task D test hooks: run-end / pause unlock-card flush
+  G, input, carGroup, camera, startRun, setState, isPortrait, gameOver, togglePause, dismissSplash, detectedGraphics, applyAutoGraphics, splashState: () => ({ state: G.state, shownAt: splashShownAt, next: splashReturn }), // Task D test hooks: run-end / pause unlock-card flush
   get rotateOpen() { return G.state === 'rotate'; }, wheels: () => wheels,
   segments, scene, trafficPool, coins, parkedCars, save, CARS, MAPS, mapById,
   keysHeld: () => [...keys],
@@ -18682,7 +20159,7 @@ window.__game = {
   get cameraMode() { return save.settings.camera; },
   get rain() { return rainOn; },
   get settings() { return save.settings; },
-  setSetting: (k, v) => { if (k === 'graphics') { benchCancel(); save.settings.gfxExplicit = true; } if (k in save.settings) { save.settings[k] = v; if (k === 'muted') muted = !!v; persistSave(); applySettings(); refreshSettings(); } return save.settings; },
+  setSetting: (k, v) => { if (k === 'graphics') { benchCancel(); save.settings.gfxExplicit = true; save.settings.graphicsAuto = false; } if (k in save.settings) { save.settings[k] = v; if (k === 'muted') muted = !!v; persistSave(); applySettings(); refreshSettings(); } return save.settings; },
   applySettings, applyGraphics, applyVolumes,
   // Phase D (Settings 2.0) test hooks.
   keyMap: () => ({ ...save.settings.keys }),
@@ -18718,6 +20195,28 @@ window.__game = {
     ambBus: ambBus ? +ambBus.gain.value.toFixed(3) : null,
     uiBus: uiBus ? +uiBus.gain.value.toFixed(3) : null,
     ambienceMap: currentMap.id, engineTone: ENGINE_TONE[currentCar.id], engineProfile: engineProfile(currentCar.id), gear: G.gear, squealFreq: screechFilter ? screechFilter.frequency.value : null }),
+  // v1.13 Step 4: lighting pipeline state for verification.
+  captionFor: (key, vars) => t(key, vars), // v1.13 Step 5 caption i18n probe
+  vegState: () => { // v1.13 Step 5 vegetation/wind census
+    let cardMeshes = 0, cardTris = 0, foliageMeshes = 0;
+    for (const sg of segments) { if (!sg.visible) continue; for (const m of [...(sg.userData.clutter || []), ...(sg.userData.cityProps || [])]) { if (!m.visible) continue;
+      if (m.material === leafCardMat) { cardMeshes++; cardTris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; }
+      else if (m.material === foliageMat) foliageMeshes++;
+    } }
+    return { windTime: +WIND.t.toFixed(2), windStrength: +WIND.strength.toFixed(3),
+      windTarget: +WIND.target.toFixed(3), cardMeshes, cardTris: Math.round(cardTris), foliageMeshes };
+  },
+  lightingState: () => ({ tod: +todCurrent.toFixed(3), sunNightF: +sunNightF.toFixed(3),
+    sunDir: SUN_DIR.toArray().map(v => +v.toFixed(3)), sunBase: SUN_BASE.toArray().map(v => +v.toFixed(3)),
+    lightDir: LIGHT_DIR.toArray().map(v => +v.toFixed(3)), moonDir: MOON_DIR.toArray().map(v => +v.toFixed(3)),
+    sunColor: sun.color.getHexString(), sunIntensity: +sun.intensity.toFixed(3),
+    envBucket, envCacheKeys: [..._envCache.keys()],
+    aoEnabled: aoPass.enabled, aoStrength: aoPass.uniforms.strength.value,
+    depthTexture: !!composer.renderTarget1.depthTexture,
+    lampLights: lampLightsOn ? lampLights.map(l => ({ pos: l.position.toArray().map(v => +v.toFixed(1)), intensity: +l.intensity.toFixed(2) })) : [],
+    fog: { near: +scene.fog.near.toFixed(1), far: +scene.fog.far.toFixed(1), color: scene.fog.color.getHexString() },
+    toneMapping: renderer.toneMapping, outputColorSpace: renderer.outputColorSpace,
+    exposure: +renderer.toneMappingExposure.toFixed(3) }),
   graphicsState: () => ({ quality: save.settings.graphics, pixelRatio: renderer.getPixelRatio(),
     bloom: bloom.enabled, shadows: renderer.shadowMap.enabled,
     resScale: save.settings.resScale, bloomOn: !!save.settings.bloomOn, shadowsOn: !!save.settings.shadows,
@@ -18742,6 +20241,8 @@ window.__game = {
     // v1.11 Phase 2 evidence: contact-AO instances live, fill state,
     // facade variant layout, far-LOD detail limit (m).
     contactBlobs: contactCount, fillIntensity: +fill.intensity.toFixed(3),
+    aoEnabled: aoPass.enabled, aoOn: save.settings.aoOn !== false, envBucket,
+    lampLights: lampLightsOn ? lampLights.length : 0,
     facadeVariants: FACADE_ATLAS.variants, appVersion: APP_VERSION,
     lodDetailLimitM: Math.round(scene.fog.near + Math.max(1, scene.fog.far - scene.fog.near) * 0.72),
     dynScale }),
@@ -18765,7 +20266,7 @@ window.__game = {
     return { ...benchState(), graphics: save.settings.graphics };
   },
   perfSimulate: (ms, frames) => {
-    dynStartAt = performance.now() - 10000;
+    dynStartAt = performance.now() - 10000; adaptiveStartAt = performance.now() - 10000;
     for (let i = 0; i < frames; i++) { dynCooldownUntil = 0; adaptiveWarmUntil = 0; dynSample(ms / 1000); adaptiveSample(ms / 1000); }
     return perfState();
   },
@@ -18777,6 +20278,27 @@ window.__game = {
     envMap: !!scene.environment }),
   setRain, rainState: () => ({ rain: rainOn, wet: roadWet, dropletsVisible: dropletPlane.visible, wiperVisible: camWiper.visible,
     allowed: weatherAllowed(currentMap.id, 'rain'), map: currentMap.id }),
+  // v1.13 Step 6 rain/fog/roads verification state (read-only).
+  step6State: () => ({ fogBlend: +fogBlend.toFixed(3), fogBlendTarget: +fogBlendTarget.toFixed(3),
+    fogNear: scene.fog.near, fogFar: +scene.fog.far.toFixed(1), fogColor: scene.fog.color.getHexString(),
+    skyHaze: +skyMat.uniforms.haze.value.toFixed(3), shaftOpacity: +shaftMat.opacity.toFixed(3),
+    rain: { on: rainOn, instanced: true, drawn: rainDrawn, pool: RAIN_N,
+      opacity: +rainMat.uniforms.uOpacity.value.toFixed(3),
+      vel: rainMat.uniforms.uVel.value.toArray().map(v => +v.toFixed(3)) },
+    droplets: { visible: dropletPlane.visible, opacity: +dropletMat.uniforms.uOpacity.value.toFixed(3),
+      clear: dropletMat.uniforms.uClear.value, wiperVisible: camWiper.visible,
+      wiperAngle: +camWiper.rotation.z.toFixed(3) },
+    splash: splashActiveCount(), puddles: puddleActiveCount(),
+    puddle: { roughness: puddleMat.roughness, env: puddleMat.envMapIntensity, opacity: +puddleMat.opacity.toFixed(3) },
+    road: { normalMap: !!roadMat.normalMap, normalScale: +roadMat.normalScale.x.toFixed(3),
+      roughness: +roadMat.roughness.toFixed(3), wet: roadWet, wetIntensity: +roadWetIntensity.toFixed(3),
+      markingEmissive: +roadMat.emissiveIntensity.toFixed(3) },
+    facadeEmissive: FACADE_ATLAS.mat ? +FACADE_ATLAS.mat.emissiveIntensity.toFixed(3) : null,
+    lightning: { timer: +_lightningT.toFixed(2), pulse: +_lightningPulse.toFixed(3),
+      comfortFactor: save.settings.comfortCam ? 0.4 : 1, reduceMotion: !!save.settings.reduceMotion },
+    weatherAudio: { gain: wxGain ? +wxGain.gain.value.toFixed(4) : null,
+      freq: wxFilter ? Math.round(wxFilter.frequency.value) : null,
+      type: weatherDirector.type, audio: weatherDirector.def ? weatherDirector.def.audio : null } }),
   cockpitEye: () => ({ ...cockpitEye }),
   // Phase A (A5): live cluster needle angles (deg, 0 = rest) + mirror state.
   clusterNeedle: () => ({ ...clusterNeedle }),
@@ -18789,9 +20311,9 @@ window.__game = {
     anchor: clusterAnchor ? { ...clusterAnchor } : null,
     parent: clusterPlane.parent === carBody ? 'carBody' : clusterPlane.parent === camera ? 'camera' : 'other',
     bakedClusterVisible }),
-  mirrorState: () => ({ visible: mirrorGroup.visible, hasTexture: !!mirrorRT.texture, rtSize: [mirrorRT.width, mirrorRT.height] }),
+  mirrorState: () => ({ visible: mirrorGroup.visible, hasTexture: !!mirrorRT.texture, rtSize: [mirrorRT.width, mirrorRT.height], interval: qualityProfile(effectiveQuality()).mirror, pos: mirrorGroup.position.toArray().map(v => +v.toFixed(3)) }),
   // Phase 6 (R-39): camera state for juice verification (shake spread, FOV kick).
-  cameraState: () => ({ x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), fov: camera.fov }),
+  cameraState: () => ({ x: +camera.position.x.toFixed(3), y: +camera.position.y.toFixed(3), fov: camera.fov, near: camera.near, far: camera.far }),
   cockpitHiddenCount: () => { let n = 0; if (carModelRoot) carModelRoot.traverse(o => { if (o.userData._cockpitHide && !o.visible) n++; }); return n; },
   toast: showToast, toastState, clearToasts, popup,
   setMap, selectMap, refreshMapSelect, startRun,
@@ -18838,7 +20360,7 @@ window.__game = {
   musicState: () => musicCtl ? { ...musicCtl.state(), musicMuted: !!save.settings.musicMuted, musicVol: save.settings.music, sfxVol: save.settings.sfx } : { hasMusic: false, mode: 'off', intensity: 0, ducked: false, musicMuted: !!save.settings.musicMuted, musicVol: save.settings.music, sfxVol: save.settings.sfx },
   musicDuck: () => { if (musicCtl) musicCtl.duck(1500); return musicCtl ? musicCtl.state().ducked : false; },
   musicStinger: (k) => { if (musicCtl) musicCtl.stinger(k); return !!musicCtl; },
-  soundPromptVisible: () => { const p = $('sound-prompt'); return !!p && !p.classList.contains('hidden'); },
+  soundPromptVisible: () => false, // v1.13 Step 3: pill removed, splash is the unlock (hook kept)
   shake: () => ({ t: +shakeT.toFixed(2), amp: shakeAmp }),
   debugShake: (amp, dur) => { addShake(amp, dur); return { t: shakeT, amp: shakeAmp }; },
   burstActive: () => burstActive(),
@@ -18858,7 +20380,10 @@ window.__game = {
   momentState: () => ({ event: eventActive ? eventActive.type : null, warnT: eventActive ? +eventActive.warnT.toFixed(2) : null, effectStarted: !!(eventActive && eventActive.effectStarted), tod: +todCurrent.toFixed(2), todTarget, storm: stormDust, fireflies: fireflyPoints.visible, weather: weatherDirector.type, weatherPhase: weatherDirector.phase, sunIntensity: +sun.intensity.toFixed(2) }),
   trafficTypes: () => [...trafficTemplates.keys()],
   spawnTrafficAt: (lane, z, name, kmh) => { spawnTrafficAt(lane, z, name, kmh || 60); const t = trafficPool.find(t => t.active && t._type === name); return t ? { type: t._type, halfLen: +t.halfLen.toFixed(2), halfWidth: +t.halfWidth.toFixed(2), z: +t.z.toFixed(1) } : null; },
-  trafficActive: () => trafficPool.filter(t => t.active).map(t => ({ type: t._type, z: +t.z.toFixed(1), x: +t.group.position.x.toFixed(1), speed: t.speedKmh, effSpeed: +(t._effSpeed != null ? t._effSpeed : t.speedKmh).toFixed(1) })), // Phase F fairness probe: x + effSpeed added so a violation dump can name the lane and speed of every car in the worst slice
+  trafficActive: () => trafficPool.filter(t => t.active).map(t => ({ type: t._type, z: +t.z.toFixed(1), x: +t.group.position.x.toFixed(1), speed: t.speedKmh, effSpeed: +(t._effSpeed != null ? t._effSpeed : t.speedKmh).toFixed(1), lanePhase: t._lanePhase || '', laneTo: t._lanePhase ? t._laneTo : null, laneDir: t._laneDir || 0 })), // Phase F fairness probe + v1.13 Step 5 lane-change state
+  trafficState: () => ({ active: trafficPool.filter(t => t.active).length,
+    signalling: trafficPool.filter(t => t.active && t._lanePhase === 'signal').length,
+    changing: trafficPool.filter(t => t.active && t._lanePhase === 'move').length }),
   // Phase 6 (R-42): clear the traffic pool (test hook — spawnEvent's
   // convoy/pace-car rolls spawn real traffic immediately, so a test that
   // loops spawnEvent must clear the strays before measuring).
@@ -18890,7 +20415,15 @@ window.__game = {
           envMapIntensity: o.material.envMapIntensity, physical: o.material.isMeshPhysicalMaterial === true };
       }
     });
-    return { car: currentCar && currentCar.id, meshes, casters: cast, paint,
+    const glassMesh = carModelRoot ? (() => { let g = null;
+      carModelRoot.traverse(o => { if (!g && o.isMesh && o.material && o.material.name === 'Glass') g = o; });
+      return g; })() : null;
+    return { glass: glassMesh ? { roughness: glassMesh.material.roughness,
+        envMapIntensity: glassMesh.material.envMapIntensity, opacity: glassMesh.material.opacity,
+        physical: !!glassMesh.material.isMeshPhysicalMaterial } : null,
+      suspension: { bodyY: +carBody.position.y.toFixed(4),
+        wheelOffsets: Object.fromEntries(['FL','FR','RL','RR'].map(k =>
+          [k, wheels[k] ? +(wheels[k].userData._suspOff || 0).toFixed(4) : null])) }, car: currentCar && currentCar.id, meshes, casters: cast, paint,
       finish: currentCar && currentCar._customFinish, wheelStyle: currentCar && currentCar._wheelStyle,
       tint: currentCar && currentCar._customTint,
       ledFront: carLightMats && carLightMats.ledFront ? +carLightMats.ledFront.emissiveIntensity.toFixed(2) : null,
@@ -18955,11 +20488,17 @@ window.__game = {
 // R-46: the boot total = shell + the 6 traffic GLBs + the selected car GLB
 // (other cars load lazily in the garage, not at boot). The bar switches
 // from its sliding animation to real byte progress from here on.
-loadBytesTotal = SHELL_BYTES + TRAFFIC_FILES.reduce((s, n) => s + (GLB_BYTES[`assets/traffic/${n}.glb`] || 0), 0) + (GLB_BYTES[currentCar.file] || 0);
-loadItemsTotal = TRAFFIC_FILES.length + 1;
+// v1.13 Step 2: the menu no longer waits for all six traffic GLBs —
+// only the player car gates boot. Traffic loads in the background
+// (still precached offline); spawnTraffic() already no-ops until the
+// templates/pool exist, so an instant PLAY simply gets traffic a few
+// seconds in instead of a longer loading screen. Parked cars appear
+// when traffic lands.
+loadBytesTotal = SHELL_BYTES + (GLB_BYTES[currentCar.file] || 0);
+loadItemsTotal = 1;
 updateLoadBar();
-Promise.all([loadPlayerCar(currentCar), loadTraffic()]).then(() => {
-  addParkedCars();
+loadTraffic().then(() => { addParkedCars(); }).catch(() => {});
+loadPlayerCar(currentCar).then(() => {
   // C9: tell the player (not just the console) if their save was recovered
   // from backup or had to be rebuilt from scratch.
   if (getSaveRecovered() === 'backup') showToast('Your save was damaged — restored from backup.');
@@ -18976,8 +20515,10 @@ Promise.all([loadPlayerCar(currentCar), loadTraffic()]).then(() => {
   // for rain AFTER the real map is known; on Desert Dunes / Snow Peaks
   // the whitelist refuses and the road stays dry.
   if (RAIN_PARAM) setRain(true);
+  // v1.13 Step 3: untouched AUTO saves re-detect the level at boot
+  // (manual choices have graphicsAuto=false and are never touched).
+  if (save.settings.graphicsAuto && !save.settings.gfxExplicit) { applyAutoGraphics(); save.settings.gfxExplicit = false; persistSave(); applySettings(); }
   $('loading').classList.add('hidden');
-  if (!userGestured) { const sp = $('sound-prompt'); if (sp) sp.classList.remove('hidden'); } // R-41: muted-safe prompt
   // Phase 3 boot params: ?mode=mission&mission=<id> | ?mode=timetrial |
   // ?mode=freedrive | ?mode=mission (opens the mission list). ?map= still
   // picks the boot map; a mission always runs on its own map.
@@ -19016,8 +20557,13 @@ Promise.all([loadPlayerCar(currentCar), loadTraffic()]).then(() => {
       }
     }
     G.speedMs = 0;
-  } else if (!save.profile.onboarded) { setState('onboard'); }
-  else setState('menu');
+  } else {
+    // v1.13 Step 3: TAP TO START splash every launch (one tap, audio
+    // unlock), then onboard for a first run or the hub for returning
+    // players. Direct-intent boot params above skip it.
+    splashReturn = !save.profile.onboarded ? 'onboard' : 'menu';
+    setState('splash');
+  }
   // Task D: an older save whose lifetime coins already reached a car
   // milestone was granted those cars during load (js/save.js). Show ONE
   // summary card — or, if a boot param dropped straight into a drive,
