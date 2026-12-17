@@ -1679,7 +1679,7 @@ body.hud-l #hud-btns #btn-horn,body.hud-l #hud-btns #btn-lights,body.hud-l #hud-
   background:rgba(13,16,38,.92);border:1.5px solid var(--gold);border-radius:16px;padding:10px 12px;
   box-shadow:0 10px 32px rgba(0,0,0,.5);font-size:15px;font-weight:700;line-height:1.4;
   animation:weatherTipIn .3s ease-out both;}
-@keyframes weatherTipIn{from{opacity:0;transform:translate(-50%,10px);}to{opacity:1;transform:translate(-50%,0);}}
+@keyframes weatherTipIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}} /* v1.13: card is left-anchored now — no -50% shift (was half off-screen) */
 #weather-tip.hidden{display:none !important;}
 #weather-tip-icon{display:inline-flex;color:var(--gold-soft);flex:none;}
 #weather-tip-icon .ic{width:26px;height:26px;}
@@ -3822,7 +3822,10 @@ body.high-contrast #gas,body.high-contrast #brake{background:rgba(3,5,14,.97);}
   transform:none;z-index:65;font-size:13px;padding:8px 14px;max-width:min(340px,60vw);
   white-space:normal;text-align:start;}
 body.playing #sound-prompt{display:none !important;}
-#sound-captions{bottom:calc(104px + var(--safe-b));font-size:12.5px;padding:5px 12px;
+/* v1.13 Step 1: captions live in the TOP strip (below popups), never over
+   the player car (chase) or the instrument cluster (cockpit). The strip
+   arbiter in main.js stacks it clear of toast/event/tutorial. */
+#sound-captions{top:calc(146px + var(--safe-t));bottom:auto;z-index:92;font-size:12.5px;padding:5px 12px;
   background:rgba(8,12,24,.66);max-width:min(440px,64vw);}
 #tutorial{top:calc(148px + var(--safe-t));bottom:auto;max-width:min(520px,80vw);
   background:rgba(8,12,24,.78);font-size:14px;padding:9px 16px;}
@@ -3921,8 +3924,12 @@ body.reduce-motion .scroll-cue{animation:none;}
   .popup.small{font-size:13px;}
   #hud-event{top:calc(50px + var(--safe-t));max-width:30vw;font-size:12px;}
   #tutorial{top:calc(124px + var(--safe-t));font-size:13px;max-width:64vw;}
-  #weather-tip{top:calc(124px + var(--safe-t));}
-  #sound-captions{bottom:calc(88px + var(--safe-b));}
+  #weather-tip{top:calc(124px + var(--safe-t));max-width:min(300px,40vw);}
+  #sound-captions{top:calc(126px + var(--safe-t));bottom:auto;max-width:52vw;}
+  /* v1.13 Step 1 safe-zone lanes (phone): event banner owns the left lane,
+     the toast sits right of it — they can no longer overlap each other. */
+  #ach-toast{left:calc(50% + 66px);max-width:46vw;}
+  .toast-item{max-width:46vw;}
   /* objective: two lines + bar on phone too (UI-115) */
   #hud-objective{max-width:min(300px,40vw);font-size:11.5px;line-height:1.35;
     white-space:normal;padding:6px 10px;}
@@ -4044,3 +4051,299 @@ body.gfx-low *{backdrop-filter:none !important;-webkit-backdrop-filter:none !imp
 .unlock-car{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;padding:2px;border-radius:16px;}
 .unlock-car[aria-pressed="true"]{outline:3px solid var(--gold,#f5b921);outline-offset:2px;}
 .unlock-hint{margin-top:6px;font-size:12.5px;font-weight:700;opacity:.9;}
+
+/* ================= v1.13 Step 1: notification safe zone =================
+   One top-edge strip, stacked by the arbiter in main.js
+   (layoutNotificationStrip): toast / popup / event / caption / tutorial /
+   weather-tip never overlap each other or the objective/weather/speed
+   chips. All pointer-events none except the two real buttons (tutorial
+   SKIP, weather-tip Got it). */
+#tutorial{pointer-events:none;}
+#tutorial button{pointer-events:auto;}
+#weather-tip{pointer-events:none;}
+#btn-weather-tip-close{pointer-events:auto;}
+body.reduce-motion #weather-tip{animation:none !important;opacity:1 !important;transform:none !important;}
+/* High speed: the strip shrinks (main.js also defers long toasts and
+   shortens short ones) so less of the road edge is covered. */
+body.driving-fast .toast-item{font-size:12px;padding:5px 11px;opacity:.94;}
+body.driving-fast .popup{font-size:15px;padding:3px 11px;}
+body.driving-fast .popup.small{font-size:12px;}
+body.driving-fast #hud-event{font-size:12px;padding:5px 10px;}
+@media (max-height:520px) and (orientation:landscape){
+  body.driving-fast .toast-item{font-size:11.5px;}
+  body.driving-fast .popup{font-size:13.5px;}
+}
+
+/* v1.13 Step 2: FPS<30 safety-net note — small, top-left under the HUD
+   chips, dismissible, never centre-screen / never over the road centre. */
+#slow-note{position:fixed;top:calc(150px + var(--safe-t,0px));left:calc(10px + var(--safe-l,0px));z-index:92;max-width:min(300px,62vw);display:flex;gap:8px;align-items:flex-start;background:rgba(10,16,32,.88);color:#eaf2ff;border:1px solid rgba(120,180,255,.45);border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.35;pointer-events:auto;}
+#slow-note button{flex:0 0 auto;min-width:44px;min-height:44px;margin:-8px -6px -8px 0;background:none;border:none;color:#cfe2ff;font-size:15px;cursor:pointer;}
+@media (max-height:520px) and (orientation:landscape){
+  #slow-note{top:calc(118px + var(--safe-t,0px));max-width:min(260px,52vw);font-size:11.5px;}
+}
+
+/* =====================================================================
+   v1.13 Step 3 — start screen + main menu + responsiveness (P4+P5).
+   Scope: splash / hub / settings only (brief supersedes "menus OK" for
+   this scope; garage/modes/missions/shop icons+layouts untouched).
+   One accent (cyan); gold is reserved for reward VALUES/badges, never a
+   competing filled button. Glass cards, blur off on Low (gfx-low rule).
+   ===================================================================== */
+:root{--app-svh:100svh;}
+/* svh alongside dvh: panels/splash size to the SMALL viewport so the
+   Android URL bar can never clip a footer; the canvas/body stay dvh. */
+.panel{max-height:calc(100dvh - 16px);max-height:calc(var(--app-svh) - 16px);}
+#splash,#menu{height:100dvh;height:var(--app-svh);}
+
+/* ---- TAP TO START splash over the live 3D car ---- */
+#splash{z-index:15;align-items:center;justify-content:flex-end;cursor:pointer;
+  padding:calc(16px + var(--safe-t)) calc(16px + var(--safe-r)) calc(28px + var(--safe-b)) calc(16px + var(--safe-l));
+  background:linear-gradient(180deg,rgba(5,8,20,.55) 0%,rgba(5,8,20,0) 34%,rgba(5,8,20,0) 58%,rgba(5,8,20,.72) 100%);}
+.splash-inner{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;width:100%;}
+.splash-logo{font-family:var(--font-display);font-weight:700;line-height:.95;color:#fff;
+  font-size:clamp(44px,11vw,96px);letter-spacing:.02em;
+  text-shadow:0 4px 0 rgba(0,0,0,.35),0 0 44px rgba(56,182,227,.55);
+  animation:splashLogoIn .9s var(--ease-out) both;}
+.splash-logo em{display:block;font-style:normal;color:var(--accent);}
+@keyframes splashLogoIn{from{opacity:0;transform:translateY(18px) scale(.96);letter-spacing:.14em}
+  to{opacity:1;transform:none;letter-spacing:.02em}}
+.splash-tag{font-size:clamp(11px,2.6vw,15px);font-weight:800;letter-spacing:.32em;color:var(--text-2);
+  text-shadow:0 1px 6px rgba(0,0,0,.8);animation:splashLogoIn .9s .12s var(--ease-out) both;}
+.splash-start{margin-top:14px;min-height:60px;min-width:min(340px,84vw);
+  font-size:clamp(19px,4.6vw,26px);padding:14px clamp(28px,7vw,52px);border-radius:18px;
+  animation:splashPulse 1.8s ease-in-out infinite;}
+@keyframes splashPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+.splash-hint{font-size:13px;font-weight:700;color:var(--text-2);text-shadow:0 1px 6px rgba(0,0,0,.85);}
+body.reduce-motion .splash-logo,body.reduce-motion .splash-tag,body.reduce-motion .splash-start{animation:none;}
+body.high-contrast #splash{background:linear-gradient(180deg,rgba(0,0,0,.82),rgba(0,0,0,.25) 45%,rgba(0,0,0,.88));}
+body.high-contrast .splash-logo,body.high-contrast .splash-logo em{color:#fff;}
+@media (max-height:500px){
+  .splash-logo{font-size:clamp(34px,9vh,54px);}
+  .splash-logo em{display:inline;margin-inline-start:.18em;}
+  .splash-start{min-height:52px;margin-top:6px;}
+  #splash{padding-bottom:calc(16px + var(--safe-b));}
+}
+/* animated loading logo (real bar unchanged) */
+.load-logo{animation:splashLogoIn .9s var(--ease-out) both;}
+body.reduce-motion .load-logo{animation:none;}
+
+/* ---- hub: one accent, glass, PLAY dominant ---- */
+.hub-topbar .brand h1 em{background:none;-webkit-background-clip:initial;background-clip:initial;color:var(--accent);}
+.hub-xp i{background:var(--accent);}
+.hub-rating span{color:var(--text-2);}
+#hub-tip-label{color:var(--accent);}
+.hub-nav-btn.active{background:rgba(56,182,227,.18);border-color:rgba(120,200,240,.7);color:#fff;}
+.hub-player:hover{border-color:rgba(120,200,240,.7);box-shadow:none;}
+#btn-daily.claimable{background:rgba(56,182,227,.16);color:#fff;border:1px solid rgba(120,200,240,.75);}
+#btn-daily.claimable .ic{color:var(--reward);} /* gold = the reward value only */
+.hub-card,.mode-card-hub,.hub-rewards,.hub-sec-btn{
+  background:var(--glass-bg-soft);border:1px solid var(--glass-border);
+  backdrop-filter:blur(10px) saturate(1.25);-webkit-backdrop-filter:blur(10px) saturate(1.25);}
+body.gfx-low .hub-card,body.gfx-low .mode-card-hub,body.gfx-low .hub-rewards,body.gfx-low .hub-sec-btn{
+  backdrop-filter:none;-webkit-backdrop-filter:none;}
+body.high-contrast .hub-rewards,body.high-contrast .hub-sec-btn{
+  background:rgba(3,5,14,.98);border:2px solid #ffd34d;backdrop-filter:none;-webkit-backdrop-filter:none;}
+.hub-hero .menu-play{font-size:clamp(20px,3.4vw,27px);min-height:clamp(56px,9vh,68px);
+  padding:14px clamp(24px,4vw,44px);}
+.btn.small{min-height:46px;} /* v1.13 Step 7: 44px computed scaled to 43.3px rects by hub ancestor; 46 keeps >=44px targets */
+
+/* secondary row: Garage / Events / Rewards / Settings */
+.hub-secondary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;
+  width:100%;max-width:1060px;margin:0 auto;}
+.hub-sec-btn{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:52px;padding:10px 8px;border-radius:16px;cursor:pointer;
+  color:var(--text-1);font:800 clamp(12px,1.8vw,15px)/1.15 var(--font-body);letter-spacing:.05em;
+  transition:filter .15s,transform .1s,border-color .15s,background .15s;}
+.hub-sec-btn .ic{width:22px;height:22px;color:var(--accent);flex:none;}
+.hub-sec-btn:hover{border-color:rgba(120,200,240,.75);background:rgba(56,182,227,.14);}
+.hub-sec-btn:active{transform:scale(.97);}
+.hub-sec-btn .nav-badge{position:absolute;top:-7px;inset-inline-end:-4px;}
+
+/* map + car cards: two-up, 3D car stays visible around them */
+.hub-cards{grid-template-columns:repeat(2,1fr);max-width:1060px;}
+@media (min-width:1600px){.hub-hero,.hub-cards,.hub-tips,.hub-secondary,.hub-rewards{max-width:1240px;}}
+
+/* Rewards area */
+.hub-rewards{width:100%;max-width:1060px;margin:0 auto;border-radius:18px;padding:12px 14px;}
+.hub-rewards-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;}
+.hub-rewards-head > b{font-size:13px;letter-spacing:.14em;color:var(--text-2);}
+#hub-rewards-summary{font-size:13.5px;font-weight:700;color:var(--text-1);}
+.hub-rewards-body{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px;}
+.hub-rewards-body.hidden{display:none;}
+@media (min-width:1100px){.hub-rewards-body{grid-template-columns:repeat(4,1fr);}}
+
+/* daily calendar: day-7 fits two short lines, cells >=44px tall */
+.cal-day{min-height:44px;padding:3px 1px;}
+.cal-day small{font-size:9.5px;line-height:1.15;white-space:normal;overflow-wrap:anywhere;}
+
+/* scroll cue: bottom-inline-end, never centre over a primary button */
+.scroll-cue{left:auto;right:calc(14px + var(--safe-r));transform:none;animation:none;}
+#menu .scroll-cue{bottom:calc(74px + var(--safe-b));}
+.panel .scroll-cue,#onboard .scroll-cue{bottom:84px;right:14px;}
+[dir="rtl"] .scroll-cue{right:auto;left:calc(14px + var(--safe-l));}
+
+/* bottom nav labels always visible (360px included) */
+.hub-nav{gap:2px;padding-inline:calc(6px + var(--safe-l)) calc(6px + var(--safe-r));}
+.hub-nav-btn{min-width:44px;min-height:52px;padding:5px 1px;}
+.hub-nav-btn > span:not(.nav-badge){display:block;font-size:clamp(8.5px,2.4vw,11.5px);
+  line-height:1.1;letter-spacing:0;max-width:100%;overflow-wrap:anywhere;text-align:center;}
+body.text-l .hub-nav-btn{font-size:12px !important;}
+body.text-l .hub-nav-btn > span:not(.nav-badge){font-size:10px;}
+
+/* ---- settings: simple first + Advanced ---- */
+.set-simple-note{text-align:center;padding:4px 8px 0;}
+.set-advanced-btn{margin-top:12px;width:100%;min-height:48px;letter-spacing:.08em;}
+.set-advanced{margin-top:6px;border-top:1px dashed rgba(165,195,235,.3);padding-top:6px;}
+.set-advanced.hidden{display:none;}
+.seg-graphics{flex-wrap:wrap;}
+.seg-graphics button{flex:1 1 auto;min-width:56px;padding-inline:8px;}
+#settings .panel{width:min(860px,96vw);}
+@media (min-width:1100px){#settings .panel{max-width:860px;}}
+
+/* ---- onboard fits 844x390: whole form, no clipped avatar row ---- */
+@media (max-height:560px){
+  #onboard .panel{padding:10px 18px 10px;width:min(760px,96vw);}
+  #onboard h2{font-size:22px;margin-bottom:2px;}
+  #onboard .sub{font-size:12.5px;}
+  #onboard-names,#onboard-avatars{margin:6px 0;gap:6px;}
+  #onboard .chip-btn,#onboard .avatar-btn{min-height:44px;padding:6px 12px;}
+  #onboard .set-row{padding:5px 12px;margin-top:5px;}
+  #onboard-name-input{min-height:44px;}
+  #onboard .panel-foot{padding-top:8px;}
+}
+
+/* ---- responsive layouts ---- */
+/* phone landscape: core actions (PLAY + secondary) fit without scroll */
+@media (orientation:landscape) and (max-height:500px){
+  .hub-topbar{padding-top:calc(5px + var(--safe-t));padding-bottom:2px;}
+  .hub-hero .menu-play{min-height:52px;font-size:19px;padding:10px 24px;}
+  .mode-card-hub,.carousel-arrow{min-height:52px;}
+  .hub-secondary{gap:8px;}
+  .hub-sec-btn{min-height:48px;font-size:13px;padding:7px 6px;}
+  .hub-scroll{gap:8px;padding-bottom:10px;}
+  .hub-card img{max-height:56px;}
+  .hub-rewards{padding:9px 12px;}
+  .hub-rewards-body{grid-template-columns:repeat(2,1fr);}
+}
+/* portrait phones: PLAY full width, secondary 4-across compact */
+@media (orientation:portrait) and (max-width:560px){
+  .hub-secondary{gap:7px;}
+  .hub-sec-btn{flex-direction:column;gap:3px;min-height:56px;font-size:11px;padding:7px 2px;}
+  .hub-sec-btn .ic{width:20px;height:20px;}
+  .hub-cards{grid-template-columns:1fr;}
+  .hub-rewards-body{grid-template-columns:1fr;}
+  .hub-hero .menu-play{white-space:normal;line-height:1.15;}
+}
+/* tablet portrait: use the width — 2-col cards + rewards, hero row */
+@media (orientation:portrait) and (min-width:700px){
+  .hub-hero{flex-direction:row;align-items:stretch;}
+  .hub-hero .menu-play{width:auto;}
+  .hub-cards{grid-template-columns:repeat(2,1fr);}
+  .hub-rewards-body{grid-template-columns:repeat(2,1fr);}
+  .hub-card img{max-height:120px;}
+}
+/* tablet landscape / small desktop HUD: keep groups clear of edges */
+@media (orientation:landscape) and (min-width:700px) and (max-width:1100px){
+  #hud-topleft{left:calc(12px + var(--safe-l));}
+  #hud-speed{right:calc(12px + var(--safe-r));}
+  #wheel{left:calc(14px + var(--safe-l));bottom:calc(10px + var(--safe-b));}
+  #pedals{right:calc(14px + var(--safe-r));bottom:calc(10px + var(--safe-b));}
+  #steer-btns{left:calc(14px + var(--safe-l));bottom:calc(10px + var(--safe-b));}
+}
+/* v1.13 Step 3 fit: 5-way graphics seg (AUTO+4) stays one row on phones */
+.mode-tag{color:var(--accent);}
+@media (max-width:900px){
+  .set-graphics-row{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;}
+  .set-graphics-row label{flex:0 1 104px;}
+  .seg-graphics{flex:1;flex-wrap:nowrap;min-width:0;}
+  .seg-graphics button{flex:1 1 0;min-width:0;padding-inline:4px;font-size:12px;}
+}
+@media (orientation:portrait) and (max-width:560px){
+  .set-graphics-row{flex-wrap:wrap;}
+  .set-graphics-row label{flex:1 1 100%;}
+  .seg-graphics{flex:1 1 100%;}
+}
+/* v1.13 Step 3 fit pass 2 (eye-checked after-probe) */
+.mode-card-hub .mode-tag,.mode-card .mode-tag{color:var(--accent);}
+.hub-sec-btn .nav-badge{right:auto;inset-inline-end:-4px;width:auto;}
+@media (min-width:1600px){.hub-rewards{max-width:1240px;}}
+/* tablet portrait hero: PLAY + carousel + ALL MODES on one row */
+@media (orientation:portrait) and (min-width:700px){
+  .hub-hero{flex-wrap:nowrap;align-items:stretch;}
+  .hub-hero .menu-play{flex:0 1 330px;font-size:22px;min-height:64px;}
+  .mode-carousel{flex:1;min-width:0;}
+  #btn-modes{flex:0 0 auto;align-self:center;}
+}
+/* onboard short landscape: two columns, whole form visible */
+@media (max-height:560px) and (min-width:700px){
+  #onboard .panel-body{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px;align-content:start;}
+  #onboard .sub{grid-column:1 / -1;text-align:center;}
+  #onboard-names{justify-content:flex-start;align-content:flex-start;}
+  #onboard-avatars{justify-content:flex-start;align-content:flex-start;}
+  #onboard .name-pick{min-height:44px;padding:6px 13px;font-size:14px;}
+  #onboard .avatar-pick{min-height:52px;min-width:64px;padding:5px 6px;
+    display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11.5px;}
+  #onboard .avatar-pick .glyph svg{width:26px;height:26px;display:block;}
+  #onboard .helmet-pick{width:44px;height:44px;margin:2px;}
+  #onboard-msg{grid-column:1 / -1;}
+}
+/* settings short landscape: preset row above the fold */
+@media (max-height:560px){
+  #settings .panel{padding:10px 16px;}
+  #settings h2{font-size:21px;margin-bottom:0;}
+  #settings .sub{display:none;}
+  .set-simple-note{display:none;}
+  .set-language-row{padding:4px 12px;margin-top:4px;}
+  .set-tabs{margin-top:7px;padding:4px;}
+  .set-tab{min-height:44px;padding:6px 8px;}
+  .set-graphics-row{margin-top:7px;}
+}
+/* v1.13 Step 3 fit pass 3 */
+.seg-graphics{grid-template-columns:repeat(5,minmax(0,1fr));}
+@media (orientation:portrait) and (min-width:700px){
+  .hub-hero{flex-wrap:wrap;align-items:center;}
+  .hub-hero .menu-play{flex:1 1 100%;min-height:64px;}
+  .mode-carousel{flex:1;min-width:0;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard-names{grid-area:2 / 1;}
+  #onboard .onboard-name-row{grid-area:3 / 1;}
+  #onboard-avatars{grid-area:2 / 2;}
+  #onboard .onboard-helmet-row{grid-area:3 / 2;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard .panel{width:min(820px,96vw);}
+  #onboard .name-pick{padding:5px 10px;font-size:13px;}
+  #onboard .avatar-pick{min-width:56px;padding:4px 4px;font-size:11px;}
+  #onboard .avatar-pick .glyph svg{width:22px;height:22px;}
+  #onboard .onboard-name-row label{flex:0 1 118px;font-size:12.5px;}
+  #onboard-name-input{flex:1;min-width:0;}
+  #onboard .onboard-helmet-row{flex-direction:column;align-items:flex-start;gap:2px;}
+  #onboard .onboard-helmet-row label{font-size:12.5px;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard .panel-body{grid-template-columns:1.25fr .75fr;}
+  #onboard .name-pick{padding:5px 8px;font-size:12.5px;}
+  #onboard-msg:empty{display:none;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard .onboard-name-row label{flex:0 1 142px;}
+  #onboard .onboard-helmet-row{grid-area:4 / 1 / 5 / 3;flex-direction:row;align-items:center;gap:10px;}
+  #onboard .onboard-helmet-row label{flex:0 0 auto;}
+  #onboard-helmets{display:flex;flex-wrap:nowrap;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard .panel{padding:7px 16px 7px;}
+  #onboard h2{font-size:20px;}
+  #onboard .sub{font-size:11.5px;}
+  #onboard .avatar-pick{min-height:48px;}
+  #onboard .set-row{padding:4px 12px;}
+  #onboard .onboard-helmet-row label{flex:0 0 92px;}
+  #onboard .panel-foot{padding-top:5px;}
+  #btn-onboard-done{min-height:48px;}
+}
+@media (max-height:560px) and (min-width:700px){
+  #onboard-names,#onboard-avatars{margin:0;}
+  #onboard .set-row{margin-top:0;}
+  #onboard .sub{margin:0;}
+}
