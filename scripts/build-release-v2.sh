@@ -1,5 +1,5 @@
 #!/bin/bash
-# Apex Cockpit — clean V2 release build (v1.12.0).
+# Apex Cockpit — clean V2 release build (v1.13.0).
 # Copies the game into a staging folder and zips it, EXCLUDING internal
 # planning docs, test suites and audit screenshots. The repo itself is
 # left intact (planning docs stay in the repo; only the release build
@@ -35,6 +35,7 @@ cp "$REPO/README.md" "$REPO/CREDITS.md" "$REPO/ASSET_CREDITS.md" "$APP/"
 mkdir -p "$APP/docs"
 cp "$REPO/docs/CHANGELOG.md" "$REPO/docs/KNOWN_ISSUES.md" \
    "$REPO/docs/PROBLEM_REGISTER_v1.12.0.md" "$REPO/docs/TEST_REPORT_v1.12.0.md" \
+   "$REPO/docs/AUDIT_v1.13.0_PHASE1.md" "$REPO/docs/TEST_REPORT_v1.13.0.md" \
    "$REPO/docs/GRAPHICS_AUDIT_v1.11.0.md" "$REPO/docs/GRAPHICS_PHASE2_v1.11.0.md" \
    "$REPO/docs/GRAPHICS_PHASE3_v1.11.0.md" "$REPO/docs/GRAPHICS_PHASE4_v1.11.0.md" \
    "$REPO/docs/GRAPHICS_PHASE5_v1.11.0.md" \
