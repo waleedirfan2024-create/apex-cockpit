@@ -4411,3 +4411,125 @@ body.left-handed #hud-nitro{right:auto;left:calc(var(--hud-safe-l) + 86px);}
 body.left-handed #hud-btns{left:auto;right:var(--hud-safe-r);}
 body.left-handed #hud-nitro{left:calc(var(--hud-safe-l) + 86px);right:auto;}
 @media (max-width:700px){#hud-objective,#hud-weather{margin-left:0;max-width:46vw;}#hud-btns{top:auto;bottom:calc(var(--hud-safe-b) + 150px);}}
+
+/* ================= v1.14.1: mobile-first minimal notifications =================
+   Owner device feedback on v1.14.0: "too many notifications in front of
+   game... mainly for mobile, must be according to mobile view as an app."
+   Rules now: ONE transient message at a time (main.js arbiter adds
+   .notif-suppressed to the rest), in ONE small top-edge slot, short text,
+   never centre-screen, never stacked into the road. Persistent HUD keeps
+   only what a driver needs at a glance on a phone: pause/camera, speed +
+   coins/score/distance, objective (fades), weather name, mission/timer,
+   small minimap, combo/power-ups only while active, touch controls. */
+.notif-suppressed{display:none !important;}
+/* the one slot (all sizes while driving; compact on phones below) */
+body.playing #hud-event,body.playing #ach-toast,body.playing #popup-layer,
+body.playing #sound-captions,body.playing #tutorial,body.playing #weather-tip{
+  position:fixed;left:50%;right:auto;transform:translateX(-50%);
+  top:calc(var(--hud-safe-t) + 54px);bottom:auto;z-index:60;
+  width:max-content;max-width:min(64vw,460px);text-align:center;}
+body.playing #hud-event{font-size:13.5px;font-weight:800;padding:6px 14px;border-radius:999px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+body.playing #hud-event.weather-warning{padding:6px 14px;border-radius:999px;max-width:min(64vw,460px);}
+body.playing #hud-event .weather-banner-icon{display:none;}
+body.playing #hud-event .weather-banner-title{display:inline;font-size:13.5px;}
+body.playing #hud-event .weather-banner-tip{display:none;} /* title says it; chip shows BRAKE EARLY */
+body.playing .toast-item{font-size:13px;font-weight:700;padding:6px 14px;border-radius:999px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(64vw,460px);}
+body.playing #popup-layer{pointer-events:none;}
+body.playing .popup,body.playing .popup.small{font-size:15px;font-weight:900;padding:4px 12px;
+  border-radius:999px;background:rgba(8,12,30,.72);white-space:nowrap;}
+body.playing #sound-captions{font-size:12.5px;padding:5px 12px;border-radius:999px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;}
+body.playing #tutorial{flex-direction:row;align-items:center;gap:8px;width:max-content;max-width:min(60vw,440px);}
+body.playing #tutorial .pip-bubble{flex:1;min-width:0;font-size:12.5px;line-height:1.3;padding:6px 10px 6px 7px;border-radius:14px;text-align:left;}
+body.playing #tutorial .pip-face svg{width:26px;height:26px;}
+body.playing #tutorial .tut-progress{display:none;} /* step count is not driving information */
+body.playing #tutorial #btn-tutorial-skip{min-height:44px;padding:6px 12px;font-size:12px;white-space:nowrap;}
+body.playing #weather-tip{font-size:13px;padding:7px 10px;border-radius:14px;max-width:min(72vw,520px);}
+body.playing #weather-tip-icon,body.playing #weather-tip-pip{display:none;}
+body.playing #btn-weather-tip-close{min-height:44px;padding:6px 12px;}
+
+/* phone landscape = the app view: calm edges, clear road centre */
+@media (orientation:landscape) and (max-height:500px){
+  /* persistent info that does not earn phone screen space while driving */
+  body.playing #hud-map,body.playing #hud-hill,body.playing #hud-assist,
+  body.playing #hud-lights,body.playing #hud-combo{display:none !important;}
+  body.playing #btn-lights,body.playing #btn-mute{display:none !important;} /* in pause/settings */
+  /* top-left: pause + camera/horn/drift column, 48px targets */
+  #hud-topleft{top:var(--hud-safe-t);left:var(--hud-safe-l);gap:5px;}
+  #btn-pause{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:14px;}
+  /* pause+camera+horn top row and pedal-side drift disc keep their
+     proven fixed phone positions (v1.9.2 layer); only sizes calm down */
+  #hud-btns .icon-btn{border-radius:14px;}
+  #hud-btns #btn-drift{width:58px;height:58px;min-width:58px;min-height:58px;font-size:9px;
+    white-space:normal;line-height:1.1;padding:4px;}
+  body.left-handed #hud-topleft{left:auto;right:var(--hud-safe-r);}
+  /* objective: one short line beside pause, fades away (main.js) */
+  #hud-objective{position:fixed;top:calc(var(--hud-safe-t) + 8px);left:calc(var(--hud-safe-l) + 156px);
+    margin:0;height:auto;max-width:min(280px,32vw);font-size:11.5px;line-height:1.3;padding:5px 10px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .6s;}
+  #hud-objective br,#hud-objective .obj-bar{display:none;}
+  #hud-objective .obj-prog{margin-left:6px;}
+  #hud-objective.hud-objective-faded{opacity:0;visibility:hidden;pointer-events:none;}
+  body.left-handed #hud-objective{left:auto;right:calc(var(--hud-safe-r) + 156px);margin:0;}
+  /* weather: icon + name (+ BRAKE EARLY) only, under objective */
+  #hud-weather{position:fixed;top:calc(var(--hud-safe-t) + 40px);left:calc(var(--hud-safe-l) + 156px);
+    margin:0;max-width:34vw;font-size:11.5px;padding:3px 9px 3px 4px;gap:5px;border-radius:999px;}
+  #hud-weather-icon{width:20px;height:20px;} #hud-weather-icon .ic{width:13px;height:13px;}
+  .hud-weather-bar,#hud-weather-grip{display:none;}
+  #hud-weather-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #hud-weather-brake{font-size:9.5px;padding:2px 7px;}
+  body.left-handed #hud-weather{left:auto;right:calc(var(--hud-safe-r) + 156px);margin:0;}
+  /* mission / timer: one compact centre-top chip each, below the slot */
+  #hud-mission{top:calc(var(--hud-safe-t) + 2px);max-width:30vw;font-size:11.5px;padding:4px 10px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #hud-timer{top:calc(var(--hud-safe-t) + 30px);font-size:16px;padding:2px 12px;}
+  /* speed instrument compact */
+  #hud-speed{top:var(--hud-safe-t);right:var(--hud-safe-r);min-width:0;padding:3px 10px 7px;border-radius:14px;}
+  #hud-speed .val{font-size:27px;} #hud-speed .val small{font-size:10px;padding:2px 7px;}
+  #hud-speed .coins{height:19px;font-size:11px;gap:4px;margin-top:1px;}
+  .hud-stat{height:19px;padding:1px 6px;} .hud-stat .ic{width:13px;height:13px;}
+  .hud-stat-dist{display:none;} /* distance is in the objective line */
+  #hud-speed .coins .lbl{display:none;}
+  body.left-handed #hud-speed{right:auto;left:var(--hud-safe-l);}
+  /* minimap small, no label; right stack only while something is active */
+  #minimap-wrap{top:calc(var(--hud-safe-t) + 66px);right:var(--hud-safe-r);border-radius:10px;}
+  #minimap{width:46px;height:62px;} #minimap-label{display:none;}
+  body.left-handed #minimap-wrap{right:auto;left:var(--hud-safe-l);}
+  #hud-rightstack{top:calc(var(--hud-safe-t) + 136px);right:var(--hud-safe-r);gap:4px;}
+  body.left-handed #hud-rightstack{right:auto;left:var(--hud-safe-l);align-items:flex-start;}
+  #hud-combo-meter{width:104px;height:19px;} #hud-combo-label{font-size:10.5px;line-height:19px;}
+  .pu-chip{font-size:10.5px;padding:2px 8px;} .pu-chip .ic{width:12px;height:12px;}
+  #hud-powerups .pu-chip:nth-child(n+3){display:none;} /* max 2 power-up chips */
+  #hud-drift{font-size:10.5px;padding:2px 8px;}
+  /* the one notification slot sits clear of both top corners */
+  body.playing #hud-event,body.playing #ach-toast,body.playing #popup-layer,
+  body.playing #sound-captions,body.playing #tutorial,body.playing #weather-tip{
+    top:calc(var(--hud-safe-t) + 40px);max-width:min(52vw,420px);}
+  body.playing #tutorial,body.playing #weather-tip{max-width:min(56vw,420px);}
+  body.playing .toast-item,body.playing #hud-event{max-width:min(52vw,420px);}
+  /* touch controls: reachable, inside safe area, road centre clear */
+  #wheel{width:108px;height:108px;left:calc(var(--hud-safe-l) + 58px);bottom:var(--hud-safe-b);}
+  body.left-handed #wheel{left:auto;right:calc(var(--hud-safe-r) + 58px);}
+  #steer-btns{left:calc(var(--hud-safe-l) + 58px);bottom:var(--hud-safe-b);}
+  body.left-handed #steer-btns{left:auto;right:calc(var(--hud-safe-r) + 58px);}
+  #pedals{right:var(--hud-safe-r);bottom:var(--hud-safe-b);gap:8px;}
+  body.left-handed #pedals{right:auto;left:var(--hud-safe-l);}
+  #gas{width:78px;height:78px;} #brake{width:60px;height:60px;}
+  #nitro-touch{width:56px;height:56px;font-size:11.5px;}
+  #hud-nitro{right:calc(var(--hud-safe-r) + 2px);bottom:calc(var(--hud-safe-b) + 88px);
+    width:82px;max-width:82px;padding:5px;border-radius:14px;}
+  body.left-handed #hud-nitro{right:auto;left:calc(var(--hud-safe-l) + 2px);}
+  #btn-nitro{min-height:44px;font-size:13px;} .nitro-bar{height:7px;margin-top:4px;}
+  #hud-nitro::before{content:"NITRO";display:block;font-size:9px;font-weight:900;
+    letter-spacing:.14em;color:#ffb3b3;text-align:center;}
+}
+/* portrait phones: menus only (rotate gate drives landscape); keep the
+   slot small and top-edge if a notification appears there */
+@media (orientation:portrait) and (max-width:520px){
+  body.playing #hud-event,body.playing #ach-toast,body.playing #popup-layer,
+  body.playing #sound-captions,body.playing #tutorial,body.playing #weather-tip{
+    max-width:88vw;top:calc(var(--hud-safe-t) + 64px);}
+  body.playing .toast-item{max-width:88vw;white-space:normal;text-align:center;}
+}
