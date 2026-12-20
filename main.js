@@ -13,12 +13,12 @@ import { CARS, carById, carClass, carUnlockAt, nextLockedCar, UPGRADES, upgradeC
 import { MISSIONS, missionById, missionsForMap, missionStatus, checkpointCount, checkpointsPassed, TIME_TRIAL_DISTANCE_M, TIME_TRIAL_CHECKPOINTS } from './data/missions.js';
 import { ACHIEVEMENTS } from './data/achievements.js';
 import { MAPS, mapById } from './data/maps.js';
-import { save, persistSave, DEFAULT_SETTINGS, getSaveRecovered, takeMigrationUnlocks, ensureSaveFields, SAVE_VERSION, exportSaveJSON, importSaveJSON, previewSaveJSON, undoImportSave, hasUndoImport, wipeSaveKeys, suppressPersist, applyDeviceGraphicsDefaults, onSaveWriteError, getSaveStorageState, noteExternalSaveChange, sanitizeName } from './js/save.js';
+import { save, persistSave, DEFAULT_SETTINGS, getSaveRecovered, takeMigrationUnlocks, ensureSaveFields, SAVE_VERSION, exportSaveJSON, importSaveJSON, previewSaveJSON, undoImportSave, hasUndoImport, wipeSaveKeys, suppressPersist, applyDeviceGraphicsDefaults, onSaveWriteError, flushPersistSave, getSaveStorageState, noteExternalSaveChange, sanitizeName } from './js/save.js';
 import * as KIDS from './js/kids.js';
 import { roadPassReward, ROAD_PASS_TIERS, LEVEL_REWARDS, SEASON } from './data/progression.js';
 import { spinOddsText } from './data/spin.js';
 import { $, show, popup, showToast, setToastPolicy, launchConfetti, clearPopups, clearToasts, toastState } from './js/ui.js';
-import { ICON_CAMERA, ICON_EYE, ICON_SOUND_ON, ICON_SOUND_OFF, ICON_GIFT, ICON_PIN, ICON_CLOCK, ICON_SHIELD, ICON_MAGNET, ICON_COINS, ICON_GHOST, ICON_TROPHY, ICON_LOCK, ICON_PAINT, ICON_STAR, ICON_WARN, ICON_COIN, ICON_GEM, ICON_FLAG, ICON_WEATHER, ICON_HILL, PIP_SVG, avatarSvg } from './js/icons.js';
+import { ICON_CAMERA, ICON_SOUND_ON, ICON_SOUND_OFF, ICON_GIFT, ICON_PIN, ICON_CLOCK, ICON_SHIELD, ICON_MAGNET, ICON_COINS, ICON_GHOST, ICON_TROPHY, ICON_LOCK, ICON_PAINT, ICON_STAR, ICON_WARN, ICON_COIN, ICON_GEM, ICON_FLAG, ICON_WEATHER, ICON_HILL, PIP_SVG, avatarSvg } from './js/icons.js';
 import { t, t as tr, tOr, setLanguage, getLanguage, applyI18n, i18nCoverage } from './js/i18n.js';
 import { initMusic } from './js/music.js';
 import { rnd, pick, hashStr, srand, fmtTime } from './js/utils.js';
@@ -31,7 +31,7 @@ import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from
 // refreshSettings() used to overwrite it with a stale literal (fixed
 // v1.11.0). Bumped to 1.13.0 in Step 7 release (with package.json /
 // sw.js APP_VERSION / index.html; scripts/check-versions.mjs guards it).
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 // SY-006: escape save-derived strings before innerHTML (names are also
 // sanitised on load in js/save.js — defence in depth).
 const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -175,6 +175,27 @@ function roadHeightAtZCached(z) {
   return _rhCacheVal;
 }
 function roadSlopeAtZ(z) { return roadSlopeAtS(hillDist - z); }
+// v1.14 Phase 5: horizontal bends by world-bending. Deterministic centre
+// line curveX(s); visual offset at screen z is relative to player (0 at
+// z=0). Lane-space physics/collision unchanged; segments/traffic/coins
+// are drawn on the bent centre line. City/desert straight (sandstorm safe).
+const CURVE_AMP = { city: 0, desert: 0, highway: 3, forest: 7, snow: 9, alpine: 15 };
+function curveXAtS(s) {
+  const amp = CURVE_AMP[currentMap.id] || 0;
+  if (!amp || s <= 0) return 0;
+  const env = Math.min(1, s / 350);
+  return env * amp * (Math.sin(s * 0.0042) + 0.55 * Math.sin(s * 0.0017 + 1.3) + 0.3 * Math.sin(s * 0.0091 + 4.0));
+}
+function roadCurveOffsetAt(z) { return curveXAtS(hillDist - z) - curveXAtS(hillDist); }
+function roadCurveHeadingAt(z) {
+  const s = hillDist - z;
+  return Math.atan2(curveXAtS(s + 30) - curveXAtS(s - 30), 60);
+}
+function curveState() {
+  return { map: currentMap.id, amp: CURVE_AMP[currentMap.id] || 0,
+    offset60: +roadCurveOffsetAt(-60).toFixed(2), offset150: +roadCurveOffsetAt(-150).toFixed(2),
+    headingDeg: +(roadCurveHeadingAt(-60) * 57.3).toFixed(1) };
+}
 function segS(seg) { return hillDist - seg.position.z; } // s at segment centre
 const app = document.getElementById('app');
 // R-48: if WebGL cannot start, show the friendly recovery screen (defined
@@ -375,6 +396,7 @@ const GRADE = { // per-map grade identity; v1.11 pulled back from v1.10 neon sat
   snow:    { sat: 1.04, con: 1.05, vig: 0.16, tint: [0.97, 1.00, 1.04] },
   forest:  { sat: 1.08, con: 1.05, vig: 0.21, tint: [0.98, 1.02, 0.97] },
   highway: { sat: 1.07, con: 1.04, vig: 0.17, tint: [1.00, 1.01, 0.98] },
+  alpine: { sat: 1.06, con: 1.06, vig: 0.15, tint: [0.98, 1.0, 1.03] },
 };
 // v1.11 Low realism floor: Low has no grade pass, so the grade's lift is
 // baked into exposure/sun/hemi per map instead (applied in
@@ -385,6 +407,7 @@ const LOW_GRADE = {
   snow:    { exp: 1.04, sun: 1.05, hemi: 1.05 },
   forest:  { exp: 1.07, sun: 1.06, hemi: 1.1 },
   highway: { exp: 1.05, sun: 1.04, hemi: 1.06 },
+  alpine: { exp: 1.04, sun: 1.05, hemi: 1.05 },
 };
 let gradeBase = GRADE.city;
 // v1.12 VS-013: the PMREM environment is baked from the DAY sky per map.
@@ -2225,7 +2248,7 @@ function terrainHeight(x, wz, amp) {
     n = n * 0.85 + crest * 0.35;
   } else if (currentMap.id === 'forest') {
     n = valueNoise(x * 0.035, s * 0.035) * 0.7 + valueNoise(x * 0.12 + 40, s * 0.12) * 0.3;
-  } else if (currentMap.id === 'snow') {
+  } else if (currentMap.id === 'snow' || currentMap.id === 'alpine') {
     // v1.8 Phase 2a: smooth drift undulation with occasional sharper banks
     n = valueNoise(x * 0.03, s * 0.03) * 0.75 + valueNoise(x * 0.1 + 21, s * 0.1) * 0.25;
     n += Math.max(0, valueNoise(x * 0.055 + 63, s * 0.02)) * 0.35;
@@ -2237,7 +2260,14 @@ function terrainHeight(x, wz, amp) {
   } else {
     n = valueNoise(x * 0.045, s * 0.045) * 0.65 + valueNoise(x * 0.11 + 40, s * 0.11) * 0.35;
   }
-  return base + Math.max(0, n) * amp * ramp + n * amp * 0.25 * ramp;
+  let h = base + Math.max(0, n) * amp * ramp + n * amp * 0.25 * ramp;
+  // v1.14: cliff wall one side / drop other side on mountain maps.
+  if ((currentMap.id === 'alpine' || currentMap.id === 'snow') && ax > 16) {
+    const side = Math.sin(s * 0.0016) > 0 ? 1 : -1;
+    if (Math.sign(x) === side) h += (ax - 16) * (currentMap.id === 'alpine' ? 0.7 : 0.35) * ramp;
+    else h -= Math.min(14, (ax - 16) * 0.3) * ramp;
+  }
+  return h;
 }
 // Task C: 10 length subdivisions (was 6) so the terrain bend follows
 // the road profile smoothly; same draw calls, a few hundred more verts.
@@ -2268,6 +2298,7 @@ function displaceTerrain(mesh, segZ, amp) {
     snow: [[0.90, 0.95, 1.06], [1.03, 1.03, 1.02]],
     forest: [[0.78, 0.92, 0.74], [1.06, 1.09, 0.90]],
     highway: [[0.82, 0.94, 0.76], [1.08, 1.08, 0.88]],
+    alpine: [[0.82, 0.9, 1.02], [1.04, 1.03, 1.02]],
     city: [[1, 1, 1], [1, 1, 1]],
   }[currentMap.id] || [[1, 1, 1], [1, 1, 1]];
   for (let i = 0; i < pos.count; i++) {
@@ -4428,7 +4459,7 @@ const highwayLandmarks = landmarkGroup(g => {
     mountainParts(parts, x, z, r, h, 0x3d5266, 0xe8f1f8, seed += 7, 0.6); // v1.12 VS-103 blue-grey rock + visible snowcaps, never beige
   g.add(landmarkMesh(parts));
 });
-const LANDMARKS = { city: null, desert: desertLandmarks, snow: snowLandmarks, forest: forestLandmarks, highway: highwayLandmarks };
+const LANDMARKS = { city: null, desert: desertLandmarks, snow: snowLandmarks, forest: forestLandmarks, highway: highwayLandmarks, alpine: snowLandmarks };
 
 // ---------- particles (dust / snow / leaves — one Points system, per-map behaviour) ----------
 // Phase 6 (R-43): particle pools live in js/effects.js now (ambient drift
@@ -7325,7 +7356,7 @@ function populateSegment(seg, randomize) {
   seg.userData.terrain.visible = currentMap.id !== 'city';
   seg.userData.contactBlobs = []; // v1.11 rebuilt by the populate* call below
   if (currentMap.id === 'desert') populateDesert(seg);
-  else if (currentMap.id === 'snow') populateSnow(seg);
+  else if (currentMap.id === 'snow' || currentMap.id === 'alpine') populateSnow(seg);
   else if (currentMap.id === 'forest') populateForest(seg);
   else if (currentMap.id === 'highway') populateHighway(seg);
   else populateCity(seg);
@@ -7490,7 +7521,8 @@ function syncCoins() {
     if (c.active && c.mesh.visible) {
       _ie.set(0, c.mesh.rotation.y, 0); _iq.setFromEuler(_ie);
       _is.set(1, 1, 1);
-      _im.compose(c.mesh.position, _iq, _is);
+      _ip.set(c.mesh.position.x + roadCurveOffsetAt(c.mesh.position.z), c.mesh.position.y, c.mesh.position.z);
+      _im.compose(_ip, _iq, _is);
     } else _im.makeScale(0, 0, 0);
     coinInst.setMatrixAt(i, _im);
   }
@@ -9206,6 +9238,7 @@ function syncContactShadows() {
 // — when they were on carGroup, braking pitch let the baked plate peek out.
 const carExtras = new THREE.Group();
 carBody.add(carExtras);
+const cockpitEyeAnchor = new THREE.Object3D(); cockpitEyeAnchor.name = 'CockpitEyeAnchor'; carBody.add(cockpitEyeAnchor); // v1.14 eye parented to carBody
 let wheels = { FL: null, FR: null, RL: null, RR: null };
 let steeringWheel = null, steeringBaseQuat = null;
 let carModelRoot = null; // GLB clone in the driving scene (garage clones are separate)
@@ -9937,7 +9970,7 @@ async function loadPlayerCar(car) {
   disposeOwnedAssets(carExtras);
   carModelRoot = null;
   carBody.clear();
-  carBody.add(carExtras); // clear() removes children; re-attach the extras group
+  carBody.add(carExtras); carBody.add(cockpitEyeAnchor); // clear() removes children; re-attach
   carExtras.clear();
   wheels = { FL: null, FR: null, RL: null, RR: null };
   steeringWheel = null; steeringBaseQuat = null;
@@ -9992,6 +10025,8 @@ async function loadPlayerCar(car) {
     const sz = bb.getSize(new THREE.Vector3());
     const relX = c.x - carGroup.position.x;
     if (Math.abs(relX) < 0.3 && c.y > 1.1 && sz.x < 0.5) { o.userData._cockpitHide = true; interiorMirrorMesh = o; }
+    // v1.14: rear seats/headrests/pillars behind eye never enter cockpit frustum
+    if (/seat|headrest|rear.*pillar|parcel/i.test(o.name || '') && c.z > cockpitEye.z + 0.25) o.userData._cockpitHide = true;
   });
   // Driver's eye: just behind + above the steering wheel (model space -> world:
   // the model is rotated PI about Y, so local (x,z) maps to world (-x,-z)).
@@ -10007,6 +10042,7 @@ async function loadPlayerCar(car) {
     const sp = steeringWheel.position;
     cockpitEye = { x: -sp.x, y: sp.y + 0.34, z: -sp.z + 0.55 };
   } else cockpitEye = { x: -0.31, y: 1.13, z: 0.36 };
+  cockpitEyeAnchor.position.set(cockpitEye.x, cockpitEye.y, cockpitEye.z);
   prepareScreensMeshes(model); // v1.7.0: baked cluster quad toggle (cockpit hides it)
   applyClusterAnchor(car); // v1.7.0: live cluster anchored to this car's dash
   refreshCockpitVisibility();
@@ -10400,8 +10436,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) autoP
 // m27: flush the save when the tab is closed or hidden, so settings / stats
 // / owned state changed mid-run survive a tab close or crash. This persists
 // the save only — it never banks run coins (a crashed run is a lost run).
-addEventListener('beforeunload', () => persistSave());
-document.addEventListener('visibilitychange', () => { if (document.hidden) persistSave(); });
+addEventListener('beforeunload', () => flushPersistSave());
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushPersistSave(); });
 // Phase 5 (R-20): tilt steering — off by default; gamma (side tilt) steers.
 // GP-004: the latest gamma is tracked ALWAYS (so CALIBRATE in Settings
 // captures the current hold angle instead of nulling the zero), tilt has
@@ -10529,6 +10565,7 @@ function dismissSplash() {
   userGestured = true;
   initAudio();
   setState(splashReturn);
+  idleWork(preloadGarageCars); idleWork(prewarmCrashFx);
   return true;
 }
 addEventListener('pointerdown', firstGesture, { once: true });
@@ -13771,6 +13808,7 @@ let upgradesCarId = null; // car shown on the upgrades screen (defaults to selec
 function cockpitShouldHide() {
   return save.settings.camera === 'cockpit' && (G.state === 'playing' || G.state === 'paused');
 }
+function hoodCamActive() { return save.settings.camera === 'hood' && (G.state === 'playing' || G.state === 'paused'); }
 function refreshCockpitVisibility() {
   const hide = cockpitShouldHide();
   if (carModelRoot) carModelRoot.traverse(o => {
@@ -13813,25 +13851,27 @@ function refreshCameraButton() {
   const b = $('btn-camera');
   if (!b) return;
   const cockpit = save.settings.camera === 'cockpit';
+  const hood = save.settings.camera === 'hood';
   // Phase G: words, not just an emoji — the button must read as a camera
   // switch at a glance, including on touch.
-  b.innerHTML = cockpit ? `${ICON_EYE} ${t('hud.cameraCockpit')}` : `${ICON_CAMERA} ${t('hud.cameraChase')}`; // R-40: SVG, not emoji
-  b.title = cockpit ? 'Camera: Cockpit (C)' : 'Camera: Chase (C)';
-  b.dataset.camLabel = cockpit ? t('hud.cameraCockpit') : t('hud.cameraChase'); // UI-118 phone label chip
+  b.innerHTML = `${ICON_CAMERA}`; // v1.14 icon-only: label lives in title/pause, never spills
+  b.title = 'Camera: ' + (cockpit ? 'Cockpit' : hood ? 'Hood' : 'Chase') + ' (C)';
+  b.setAttribute('aria-label', b.title);
+  b.dataset.camLabel = cockpit ? t('hud.cameraCockpit') : hood ? 'Hood' : t('hud.cameraChase');
   b.style.borderColor = cockpit ? 'rgba(255,181,46,.9)' : '';
   const pb = $('btn-pause-camera');
-  if (pb) pb.textContent = cockpit ? 'CAMERA: COCKPIT' : 'CAMERA: CHASE';
+  if (pb) pb.textContent = 'CAMERA: ' + (cockpit ? 'COCKPIT' : hood ? 'HOOD' : 'CHASE');
 }
 function setCameraMode(mode) {
   mirrorForce = true; // v1.12 RT-005 no stale mirror frame
-  if (mode !== 'chase' && mode !== 'cockpit') return { ok: false, reason: 'Unknown camera mode.' };
+  if (!['chase', 'cockpit', 'hood'].includes(mode)) return { ok: false, reason: 'Unknown camera mode.' };
   save.settings.camera = mode;
   persistSave();
   refreshCockpitVisibility();
   refreshCameraButton();
-  return { ok: true, reason: mode === 'cockpit' ? 'Cockpit camera on — dashboard view.' : 'Chase camera on.' };
+  return { ok: true, reason: mode === 'cockpit' ? 'Cockpit camera on — dashboard view.' : mode === 'hood' ? 'Hood camera on — clear road view.' : 'Chase camera on.' };
 }
-function toggleCamera() { return setCameraMode(save.settings.camera === 'cockpit' ? 'chase' : 'cockpit'); }
+function toggleCamera() { const order = ['chase', 'hood', 'cockpit']; return setCameraMode(order[(order.indexOf(save.settings.camera) + 1) % 3]); }
 
 // ---------- Phase 4: settings (all functional + persistent) ----------
 // Redesign Phase F: adaptive quality. The presets stay exactly as the
@@ -14301,6 +14341,7 @@ function applySettings() {
   document.body.classList.toggle('text-s', save.settings.textSize === 'S');
   document.body.classList.toggle('text-l', save.settings.textSize === 'L');
   document.body.classList.toggle('colorblind', !!save.settings.colorblind);
+  document.body.classList.toggle('left-handed', !!save.settings.leftHanded);
   document.body.classList.toggle('cb', !!save.settings.colorblind); // UI-014 shape cues
   // Phase D: high contrast + touch size are body classes too; the FPS
   // chip shows only while its setting is on; the HUD unit label follows
@@ -14345,7 +14386,7 @@ function refreshSettings() {
   setRange('set-ui', 'set-ui-val', st.ui);
   $('set-sens').value = st.sensitivity;
   $('set-sens-val').textContent = st.sensitivity.toFixed(1) + '×';
-  for (const [id, key] of [['set-camera', 'camera'], ['set-controls', 'controls'], ['set-hudscale', 'hudScale'], ['set-textsize', 'textSize'], ['set-particles', 'particles'], ['set-fpscap', 'fpsCap'], ['set-touchsize', 'touchSize'], ['set-speedunits', 'speedUnits'], ['set-weather', 'weatherMode'], ['set-language', 'language']]) {
+  for (const [id, key] of [['set-camera', 'camera'], ['set-controls', 'controls'], ['set-hudscale', 'hudScale'], ['set-textsize', 'textSize'], ['set-particles', 'particles'], ['set-fpscap', 'fpsCap'], ['set-touchsize', 'touchSize'], ['set-speedunits', 'speedUnits'], ['set-weather', 'weatherMode'], ['set-language', 'language'], ['set-transmission', 'transmission']]) {
     for (const b of document.querySelectorAll('#' + id + ' button')) b.classList.toggle('active', b.dataset.v === String(st[key]));
   }
   // v1.13 Step 3: AUTO button lights instead of the detected level.
@@ -14363,6 +14404,11 @@ function refreshSettings() {
   $('set-motion').textContent = st.reduceMotion ? t('common.on') : t('common.off');
   const ccBtn = $('set-comfortcam');
   if (ccBtn) ccBtn.textContent = st.comfortCam ? t('common.on') : t('common.off');
+  for (const [id, key] of [['set-headsway', 'headSway'], ['set-lefthanded', 'leftHanded'], ['set-damagefx', 'damageFx']]) {
+    const b = $(id); if (b) b.textContent = st[key] ? t('common.on') : t('common.off');
+  }
+  const fovEl = $('set-cockpitfov');
+  if (fovEl) { fovEl.value = st.cockpitFov || 74; $('set-cockpitfov-val').textContent = (st.cockpitFov || 74) + '°'; }
   for (const b of document.querySelectorAll('#set-brightness button')) b.classList.toggle('active', parseFloat(b.dataset.v) === st.brightness);
   // Phase D: the mute row on this screen mirrors the persisted muted
   // setting (same value the HUD button toggles).
@@ -14805,6 +14851,7 @@ function setMap(id, opts = {}) {
     snow: { haze: 0.4, band: 0xdceaf6, amt: 0.24, cloud: 1.0 },
     forest: { haze: 0.3, band: 0xb4c496, amt: 0.2, cloud: 0.88 },
     highway: { haze: 0.18, band: 0xcfe4f2, amt: 0.12, cloud: 0.85 },
+    alpine: { haze: 0.34, band: 0xdceaf6, amt: 0.2, cloud: 0.9 },
   }[map.id];
   skyMat.uniforms.haze.value = SKY_ID.haze; skyHazeBase = SKY_ID.haze; // v1.13 Step 6 weather haze composes on this base
   skyMat.uniforms.band.value.set(SKY_ID.band);
@@ -14840,8 +14887,8 @@ function setMap(id, opts = {}) {
   // follows you across maps (rain forced on the city cannot leak into
   // Desert Dunes). Same-map boot (applySettings -> setMap) keeps a
   // ?rain=1 rain that the whitelist allows.
-  if (weatherDirector.mapId !== map.id) {
-    weatherDirector.reset({ mapId: map.id, mode: save.settings.weatherMode,
+  if (weatherDirector.mapId !== (map.id === 'alpine' ? 'snow' : map.id)) {
+    weatherDirector.reset({ mapId: map.id === 'alpine' ? 'snow' : map.id, mode: save.settings.weatherMode,
       freeDrive: G.mode === 'freedrive', seed: weatherSeedForRun() });
     _wxTodOwned = false;
   } else {
@@ -14884,11 +14931,12 @@ function setMap(id, opts = {}) {
     if (citySkylineTowers) citySkylineTowers.visible = false;
     releaseCityAtlases(); // v1.13 Step 2: free ~31 MiB (mobile Low) off-city
   }
-  const cloudColor = { city: 0xeeb4c2, desert: 0xffe8c0, snow: 0xdfe8f2, forest: 0xeef2e2, highway: 0xffffff }[map.id]; // v1.11 (desert unchanged)
+  const cloudColor = { city: 0xeeb4c2, desert: 0xffe8c0, snow: 0xdfe8f2, forest: 0xeef2e2, highway: 0xffffff, alpine: 0xe8f2fa }[map.id]; // v1.11 (desert unchanged)
   cloudMat.uniforms.color.value.set(cloudColor); // Task F: merged clouds, one material
   for (const car of parkedCars) car.visible = map.id === 'city';
   for (const seg of segments) if (seg.userData.parkedVisual) seg.userData.parkedVisual.visible = map.id === 'city'; // v1.12
   for (const [mid, grp] of Object.entries(LANDMARKS)) if (grp) grp.visible = mid === map.id;
+  snowLandmarks.scale.y = map.id === 'alpine' ? 1.45 : 1; // v1.14 towering Alpine range
   applyAmbientVisibility(); // Phase D: preset + particles setting + map, one rule
   // v1.8: smaller ambient points — snow at 0.5 was huge white blobs at the camera.
   if (map.particles === 'dust') setAmbientStyle(currentMap.id === 'city' ? 0xd8c8b0 : 0xe0bc82, 0.16, currentMap.id === 'city' ? 0.32 : 0.5); // WD-070 faint city dust
@@ -14936,6 +14984,7 @@ const MAP_FORECAST = {
   snow: ['fogbank', 'snowfall'],
   city: ['rain', 'fog'],
   highway: ['rain', 'fog'],
+  alpine: ['fogbank', 'snowfall'],
 };
 function mapForecastHTML(mapId) {
   const types = MAP_FORECAST[mapId] || [];
@@ -14955,7 +15004,7 @@ function updateMapHero() {
   img.style.opacity = '0';
   setTimeout(() => {
     if (updateMapHero._token !== heroToken) return;
-    img.src = `assets/previews/${m.id}.webp`; img.alt = t('maps.previewAlt', { name: m.name }); img.style.opacity = '1';
+    img.src = `assets/previews/${m.id === 'alpine' ? 'snow' : m.id}.webp`; img.alt = t('maps.previewAlt', { name: m.name }); img.style.opacity = '1';
   }, 180);
   $('map-hero-kicker').textContent = `${m.name.toUpperCase()} · ${m.weather.toUpperCase()}`;
   $('map-hero-name').textContent = m.name;
@@ -14986,7 +15035,7 @@ function refreshMapSelect() {
       const row = document.createElement('button');
       row.className = 'map-row'; row.dataset.map = m.id;
       row.setAttribute('aria-pressed', 'false'); // UI-009 toggle button, not a listbox option
-      row.innerHTML = `<span class="mr-dot"></span><img loading="eager" decoding="async" src="assets/previews/${m.id}.webp" alt="${m.name} preview" onerror="this.style.display='none'">
+      row.innerHTML = `<span class="mr-dot"></span><img loading="eager" decoding="async" src="assets/previews/${m.id === 'alpine' ? 'snow' : m.id}.webp" alt="${m.name} preview" onerror="this.style.display='none'">
         <span class="mr-info"><b>${m.name}</b><span>${t('diff.' + m.difficulty.toLowerCase())}</span>${mapForecastHTML(m.id)}</span>
         <span class="mr-best">${t('common.best', { m: 0 })}</span>`;
       row.onclick = () => { mapPreviewId = m.id; updateMapHero(); };
@@ -15495,7 +15544,7 @@ function refreshMenu() {
   const xf = $('hub-xp-fill'); if (xf) xf.style.width = Math.round(100 * xpP.into / xpP.need) + '%';
   const xn = $('hub-xp-nums'); if (xn) xn.textContent = t('screen.hubXp', { into: fmtNum(xpP.into), need: fmtNum(xpP.need) }); // UI-042
   // Map card.
-  const mi = $('hub-map-img'); if (mi) { mi.src = `assets/previews/${currentMap.id}.webp`; mi.alt = `${currentMap.name} preview`; }
+  const mi = $('hub-map-img'); if (mi) { mi.src = `assets/previews/${currentMap.id === 'alpine' ? 'snow' : currentMap.id}.webp`; mi.alt = `${currentMap.name} preview`; }
   const mn = $('hub-map-name'); if (mn) mn.textContent = currentMap.name;
   const mm = $('hub-map-meta'); if (mm) mm.textContent = `${t('common.best', { m: fmtNum(save.bestByMap[currentMap.id] || 0) })} · ${t('diff.' + currentMap.difficulty.toLowerCase())}`;
   // Car card + performance rating.
@@ -15602,7 +15651,8 @@ function resetRun() {
   resetHillsForRun(); // Task C: fresh seeded hills, level start
   for (const pd of boostPads) { pd.active = false; pd.mesh.visible = false; }
   for (const gt of bonusGates) { gt.active = false; gt.mesh.visible = false; }
-  REPLAY_BUF.length = 0; replayImg = null; replaySampleT = 0;
+  REPLAY_BUF.length = 0; if (replayImg) URL.revokeObjectURL(replayImg); replayImg = null; replaySampleT = 0;
+  CRASH.active = false; CRASH.finalized = true; G.damage = 0; if (carBody) { carBody.rotation.y = 0; }
   G.coinMul = 1; G.cpNext = 500; G.timeLeft = 0; G.cpCount = 0;
   G.padsHit = 0; G.gatesHit = 0; G.classBonus = 0; G.gear = 1;
   G.runTopKmh = 0; G.runBestCombo = 1; G.missionCompleted = false; G.milestone5k = false;
@@ -15681,6 +15731,7 @@ function startRun() { // Endless Drive — the original mode, rules unchanged
   lastRun = { kind: 'endless', mapId: currentMap.id };
   resetRun();
   setState('playing');
+  idleWork(prewarmCrashFx);
 }
 // ---------- Phase 3: modes + missions ----------
 // Mission progress text, live, for the HUD objective box.
@@ -15762,6 +15813,8 @@ function startTimeTrial(mapId) {
   lastRun = { kind: 'timetrial', mapId: map.id };
   resetRun();
   setState('playing');
+  // v1.14 rival: pace car to chase (ghost of best run also loads above)
+  setTimeout(() => { if (G.state === 'playing' && G.mode === 'timetrial') spawnTrafficAt(0, -90, 'sedan', 82, true); }, 600);
 }
 function startFreeDrive(mapId) {
   if (driveGate(() => startFreeDrive(mapId))) return; // R-05
@@ -15891,7 +15944,7 @@ function showLevelUp(levels) {
 }
 function showResult(done, title, sub, reward, timeOverride, isBest, runCoins) {
   if (tutorialStep >= 0) endTutorial(false);
-  captureReplayImage(); // Phase F: the highlight frame for the replay view
+  // v1.14: replay photo captured lazily/async when replay opened
   // Phase E: capture the XP position BEFORE the run's rewards land, so
   // the XP bar can animate from the old fill to the new one.
   const xpBefore = KIDS.xpProgress(save);
@@ -16060,7 +16113,7 @@ function checkModeProgress(dt) {
 // missions done, best time, maps driven). Images are real rendered frames.
 function refreshModes() {
   const img = $('mode-img-endless');
-  if (img) { img.src = `assets/previews/${currentMap.id}.webp`; img.alt = t('maps.previewAlt', { name: currentMap.name }); }
+  if (img) { img.src = `assets/previews/${currentMap.id === 'alpine' ? 'snow' : currentMap.id}.webp`; img.alt = t('maps.previewAlt', { name: currentMap.name }); }
   $('mode-stat-endless').textContent = t('modes.bestOn', { map: currentMap.name, n: fmtNum(save.bestByMap[currentMap.id] || 0) });
   const done = MISSIONS.filter(m => save.missions[m.id]?.completed).length;
   $('mode-stat-mission').textContent = t('modes.missionsDone', { n: done });
@@ -16166,7 +16219,7 @@ function refreshTimeTrialMaps() {
     const best = save.bestTimeByMap[m.id];
     const row = document.createElement('div');
     row.className = 'tt-row';
-    row.innerHTML = `<img class="tt-thumb" loading="eager" decoding="async" src="assets/previews/${m.id}.webp" alt="${t('maps.previewAlt', { name: m.name })}" onerror="this.style.display='none'"><div class="m-info"><b>${m.name}</b><span>${t('tt.desc', { desc: tOr('map.' + m.id + '.desc', m.desc) })}</span></div>
+    row.innerHTML = `<img class="tt-thumb" loading="eager" decoding="async" src="assets/previews/${m.id === 'alpine' ? 'snow' : m.id}.webp" alt="${t('maps.previewAlt', { name: m.name })}" onerror="this.style.display='none'"><div class="m-info"><b>${m.name}</b><span>${t('tt.desc', { desc: tOr('map.' + m.id + '.desc', m.desc) })}</span></div>
       <div class="m-best">${best !== undefined ? t('tt.best', { t: fmtTime(best) }) : t('tt.none')}</div>`;
     const btn = document.createElement('button');
     btn.className = 'btn small';
@@ -16204,14 +16257,25 @@ function togglePause() {
 let replayImg = null;
 const REPLAY_BUF = []; // [{t, dist, kmh, x}] — last 20 samples = 5 s
 let replaySampleT = 0;
-function captureReplayImage() {
+let replayCapturePending = false;
+// v1.14 Phase 1: NEVER encode on the crash frame. Capture only when the
+// replay is opened, downscaled to <=640px, async JPEG via toBlob.
+function captureReplayImage(done) {
+  if (replayImg || replayCapturePending) { if (done) done(replayImg); return replayImg; }
+  replayCapturePending = true;
   try {
-    // Render once first: with preserveDrawingBuffer off, toDataURL only
-    // sees the last presented frame — rendering synchronously here makes
-    // the capture the run's actual final frame, not a stale/blank buffer.
-    try { composer.render(); } catch (e) { /* composer not ready yet */ }
-    replayImg = renderer.domElement.toDataURL('image/png');
-  } catch (e) { replayImg = null; }
+    const src = renderer.domElement;
+    const scale = Math.min(1, 640 / Math.max(1, src.width));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(2, Math.round(src.width * scale));
+    cv.height = Math.max(2, Math.round(src.height * scale));
+    cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+    cv.toBlob(blob => {
+      replayCapturePending = false;
+      if (blob) { if (replayImg) URL.revokeObjectURL(replayImg); replayImg = URL.createObjectURL(blob); }
+      if (done) done(replayImg);
+    }, 'image/jpeg', 0.82);
+  } catch (e) { replayCapturePending = false; replayImg = null; if (done) done(null); }
   return replayImg;
 }
 function replayState() {
@@ -16224,26 +16288,94 @@ function replayState() {
 }
 function showReplay() {
   _previewDownload = null;
-  const st = replayState();
-  const img = $('replay-img');
-  if (img) { img.src = replayImg || ''; img.alt = replayImg ? 'Highlight photo from the run' : 'No highlight photo captured'; } // GP-107/UI-156
-  const tx = $('replay-stats');
-  if (tx) tx.textContent = st.samples > 0
-    ? `${hubModeDef(G.mode).name} — last 5 s: ${st.startDist} m at ${st.startKmh} km/h → ${st.endDist} m at ${st.endKmh} km/h · drift banked ${st.driftBanked} coins`
-    : 'No replay data for this run yet.';
-  const dl = $('btn-replay-download');
-  if (dl) dl.disabled = !replayImg;
   $('replay').classList.remove('hidden');
+  const paint = () => {
+    const st = replayState();
+    const img = $('replay-img');
+    if (img) { img.src = replayImg || ''; img.alt = replayImg ? 'Highlight photo from the run' : 'No highlight photo captured'; }
+    const tx = $('replay-stats');
+    if (tx) tx.textContent = st.samples > 0
+      ? `${hubModeDef(G.mode).name} — last 5 s: ${st.startDist} m at ${st.startKmh} km/h → ${st.endDist} m at ${st.endKmh} km/h · drift banked ${st.driftBanked} coins`
+      : 'No replay data for this run yet.';
+    const dl = $('btn-replay-download');
+    if (dl) dl.disabled = !replayImg;
+  };
+  paint();
+  if (!replayImg) captureReplayImage(paint); // async, panel already open
+}
+// ---- v1.14 crash feel: slow-mo + pooled debris/sparks + bounce/spin ----
+const CRASH = { active: false, t: 0, dur: 1.0, spinDir: 1, finalized: true };
+const DEBRIS_N = 220;
+const debrisPos = new Float32Array(DEBRIS_N * 3);
+const debrisVel = new Float32Array(DEBRIS_N * 3);
+const debrisLife = new Float32Array(DEBRIS_N);
+let debrisPoints = null, debrisMat = null;
+function ensureDebris() {
+  if (debrisPoints) return debrisPoints;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(debrisPos, 3));
+  debrisMat = new THREE.PointsMaterial({ color: 0xffc46b, size: 0.14, transparent: true, opacity: 0.95, depthWrite: false });
+  debrisPoints = new THREE.Points(geo, debrisMat);
+  debrisPoints.frustumCulled = false; debrisPoints.visible = false;
+  scene.add(debrisPoints);
+  return debrisPoints;
+}
+function burstDebris(x, y, z, power) {
+  ensureDebris();
+  const n = effectiveQuality() === 'low' ? 110 : DEBRIS_N;
+  for (let i = 0; i < DEBRIS_N; i++) {
+    debrisLife[i] = i < n ? 0.5 + Math.random() * 0.9 : 0;
+    debrisPos[i * 3] = x; debrisPos[i * 3 + 1] = y; debrisPos[i * 3 + 2] = z;
+    const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * 7) * power;
+    debrisVel[i * 3] = Math.cos(a) * sp;
+    debrisVel[i * 3 + 1] = 2 + Math.random() * 6 * power;
+    debrisVel[i * 3 + 2] = Math.sin(a) * sp - 3 * power;
+  }
+  debrisPoints.geometry.attributes.position.needsUpdate = true;
+  debrisPoints.visible = true;
+}
+function updateDebris(dt) {
+  if (!debrisPoints || !debrisPoints.visible) return;
+  let alive = 0;
+  for (let i = 0; i < DEBRIS_N; i++) {
+    if (debrisLife[i] <= 0) continue;
+    debrisLife[i] -= dt; alive++;
+    debrisVel[i * 3 + 1] -= 14 * dt;
+    debrisPos[i * 3] += debrisVel[i * 3] * dt;
+    debrisPos[i * 3 + 1] = Math.max(G.roadY + 0.03, debrisPos[i * 3 + 1] + debrisVel[i * 3 + 1] * dt);
+    debrisPos[i * 3 + 2] += debrisVel[i * 3 + 2] * dt + G.speedMs * dt * 0.4;
+  }
+  debrisPoints.geometry.attributes.position.needsUpdate = true;
+  if (!alive) debrisPoints.visible = false;
+}
+let _prewarmed = false;
+function prewarmCrashFx() {
+  if (_prewarmed) return; _prewarmed = true;
+  try { ensureDebris(); renderer.compile(scene, camera); } catch (e) { /* prewarm is best-effort */ }
+}
+function idleWork(fn) {
+  if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: 400 });
+  else setTimeout(fn, 30);
 }
 function gameOver() {
-  // Phase F: a crash loses the unbanked drift score (the drift risk).
+  if (CRASH.active) return;
   DRIFT.score = 0; DRIFT.active = false;
-  captureReplayImage();
   crashSound();
-  addShake(0.55, 0.7); // R-39: crash shake (off under Reduce Motion)
+  addShake(save.settings.comfortCam ? 0.35 : 0.55, 0.7);
   consecutiveCrashes++;
   if (tutorialStep >= 0) endTutorial(false);
-  // Phase E: XP position before the run's rewards, for the animated fill.
+  // Damage (Phase 7): cosmetic + smoke, kid-safe, no run punishment beyond crash
+  if (save.settings.damageFx !== false) { G.damage = Math.min(100, (G.damage || 0) + 45); }
+  burstDebris(G.x, G.roadY + 0.6, -1.2, Math.min(1.4, 0.5 + G.kmh / 140));
+  CRASH.active = true; CRASH.finalized = false; CRASH.t = 0; CRASH.startAt = performance.now();
+  CRASH.dur = save.settings.reduceMotion ? 0.18 : 1.0; // 0.8-1.2s slow-mo
+  CRASH.spinDir = G.steer >= 0 ? 1 : -1;
+  vibrate([60, 40, 90]);
+}
+function finalizeGameOver() {
+  if (CRASH.finalized) return;
+  CRASH.active = false; CRASH.finalized = true;
+  carBody.rotation.y = 0; carBody.position.y = 0;
   const xpBefore = KIDS.xpProgress(save);
   finishRunRewards();
   const xpR = awardRunXp();
@@ -16260,23 +16392,18 @@ function gameOver() {
   $('go-coins').textContent = fmtNum(G.coins);
   $('go-best').textContent = fmtNum(G.best) + ' m';
   $('go-newbest').classList.toggle('hidden', !isNewBest);
-  // Phase E: the same animated breakdown + stars + XP fill as the results
-  // screen (a crash still earns distance/coin/near-miss credit). Score =
-  // distance + run coins x10 (run coins include pickups, near-miss bonuses
-  // and distance coins); the run coins were banked to the wallet.
   const goStars = $('go-stars');
   if (goStars) goStars.innerHTML = starsHTML(runStars(false)) + `<span class="res-stars-note">${runStarsNote(false)}</span>`;
   const goBd = $('go-breakdown');
   if (goBd) goBd.innerHTML = breakdownRowsHTML(0, G.coins, true);
   animateXpFill($('go-xp-fill'), $('go-xp-text'), xpBefore, xpAfter);
-  if (isNewBest) launchConfetti($('go-confetti'));
-  refreshResultWeather(); // Task G: weather survived this run
+  refreshResultWeather();
   recordRunEnd();
-  bankRunCoins(); // run coins land in the wallet now
+  bankRunCoins();
   setState('gameover');
-  offerRevive();
-  flushUnlockCelebration(); // Task D: a car crossed mid-run celebrates here
-  showBreakReminderIfDue();
+  // Spread heavy/celebration work off the panel frame; ONE batched save.
+  requestAnimationFrame(() => { if (isNewBest) launchConfetti($('go-confetti')); offerRevive(); });
+  idleWork(() => { flushPersistSave(); flushUnlockCelebration(); showBreakReminderIfDue(); });
 }
 $('btn-play').onclick = playHubMode; // Phase B: PLAY starts the carousel's selected mode
 $('btn-menu-missions').onclick = () => { missionTabMap = currentMap.id; setState('missions'); };
@@ -16345,6 +16472,14 @@ $('btn-camera').onclick = () => { if (G.state === 'playing' || G.state === 'paus
 $('btn-pause-camera').onclick = () => { if (G.state === 'playing' || G.state === 'paused') toggleCamera(); };
 $('btn-pause-lights').onclick = () => toggleHeadlights();
 $('btn-pause-mute').onclick = () => toggleMute();
+{ const row = document.querySelector('.pause-controls');
+  if (row && !$('btn-pause-photo')) {
+    const b = document.createElement('button');
+    b.className = 'btn ghost small'; b.id = 'btn-pause-photo'; b.textContent = 'PHOTO MODE';
+    b.onclick = () => setPhotoDrive(true);
+    row.appendChild(b);
+  }
+}
 $('btn-weather-tip-close').onclick = () => hideWeatherTip(); // Task G first-time weather tip
 // Phase F: horn (H) + headlights (L) HUD buttons + the DRIFT touch
 // button (hold = handbrake, same as Shift on keyboard).
@@ -16366,7 +16501,7 @@ $('btn-replay-download').onclick = () => {
   const src = _previewDownload || replayImg;
   if (!src) return;
   const a = document.createElement('a'); a.href = src;
-  a.download = _previewDownload ? 'apex-cockpit-score-card.png' : `apex-highlight-${Date.now()}.png`; a.click();
+  a.download = _previewDownload ? 'apex-cockpit-score-card.png' : `apex-highlight-${Date.now()}.jpg`; a.click();
 };
 $('btn-daily').onclick = () => { const r = claimDaily(); showToast(r.reason); refreshMenu(); };
 $('btn-menu-upgrades').onclick = () => openUpgrades(save.selected, 'menu');
@@ -16571,6 +16706,13 @@ bindSeg('set-touchsize', 'touchSize');
 bindSeg('set-speedunits', 'speedUnits');
 bindSeg('set-weather', 'weatherMode'); // v1.7.0: Auto / Calm
 bindSeg('set-language', 'language'); // Task G: English / Urdu (RTL)
+bindSeg('set-transmission', 'transmission');
+for (const [id, key] of [['set-headsway', 'headSway'], ['set-lefthanded', 'leftHanded'], ['set-damagefx', 'damageFx']]) {
+  const b = $(id); if (b) b.onclick = () => { save.settings[key] = !save.settings[key]; persistSave(); applySettings(); refreshSettings(); };
+}
+{ const fovEl = $('set-cockpitfov');
+  if (fovEl) fovEl.oninput = () => { save.settings.cockpitFov = +fovEl.value; $('set-cockpitfov-val').textContent = fovEl.value + '°'; persistSave(); };
+}
 // Phase D: resolution scale is numeric in the save (1 / 0.75 / 0.5).
 for (const b of document.querySelectorAll('#set-resscale button')) {
   b.onclick = () => {
@@ -16871,6 +17013,7 @@ let presentFrameSteps = 0, presentStepIdx = 0;
 let presentAccDt = 0, presentAccDz = 0;
 let simStepCount = 0, presentCount = 0; // perfState evidence counters
 const _trafficZCmp = (a, b) => a.z - b.z;
+const _laneOptions = [];
 // v1.13 Step 2: preallocated roost styles (emitRoost reads fields; vx is
 // mutated per emission exactly as the old per-step literal was).
 const ROOST_WET = { color: 0xaec6d8, size: 0.34, alpha: 0.5, life: 0.62, vy: 1.7, vz: 2.2, grav: 6.5, drag: 0.55, grow: 2.2, vx: 0, vxSpread: 0.8 };
@@ -16880,8 +17023,13 @@ const ROOST_DIRT = { color: 0x8a6a42, size: 0.7, alpha: 0.36, life: 1.25, vy: 1.
 const ROOST_FORESTROAD = { color: 0x8a6a42, size: 0.7, alpha: 0.22, life: 1.25, vy: 1.3, vz: 1.4, grav: -0.2, drag: 0.85, grow: 2.4, vx: 0, vxSpread: 0.8 };
 const ROOST_ICE = { color: 0xeef4fb, size: 0.62, alpha: 0.55, life: 0.95, vy: 2.1, vz: 2.4, grav: 4.2, drag: 0.7, grow: 2.3, vx: 0, vxSpread: 0.8 };
 const ROOST_SNOWROAD = { color: 0xeef4fb, size: 0.62, alpha: 0.34, life: 0.95, vy: 2.1, vz: 2.4, grav: 4.2, drag: 0.7, grow: 2.3, vx: 0, vxSpread: 0.8 };
+const ROOST_TRAFFIC_WET = { color: 0xaec6d8, size: 0.4, alpha: 0.34, life: 0.55, vy: 1.5, vz: 2.0, grav: 6.0, drag: 0.55, grow: 2.1, vx: 0, vxSpread: 0.7 };
+const ROOST_TRAFFIC_ICE = { color: 0xeef4fb, size: 0.4, alpha: 0.34, life: 0.55, vy: 1.5, vz: 2.0, grav: 6.0, drag: 0.55, grow: 2.1, vx: 0, vxSpread: 0.7 };
+const ROOST_EXHAUST = { color: 0xf4f8fc, size: 0.3, alpha: 0.3, life: 0.9, vy: 0.55, vz: 1.1, grav: -0.35, drag: 0.9, grow: 2.6, vx: 0.1, vxSpread: 0.25 };
+const ROOST_BRAKEDUST = { color: 0x8f8a82, size: 0.42, alpha: 0.18, life: 0.7, vy: 0.7, vz: 1.2, grav: -0.2, drag: 0.8, grow: 2.2, vx: 0, vxSpread: 0.5 };
 const ROOST_DRIFT = { color: 0x9aa0a8, size: 0.8, alpha: 0.4, life: 1.3, vy: 1.5, vz: 1.6, grav: -0.7, drag: 0.85, grow: 2.8, vx: 0, vxSpread: 0.8 };
 function update(dt) {
+  for (const t of trafficPool) if (t.active && t._laneX !== undefined) t.group.position.x = t._laneX; // v1.14 undo visual curve offset for logic
   missionOffroad = G.mode === 'mission' && !!G.mission && G.mission.type === 'offroad'; // v1.13 Step 5 early-flag sync
   simStepCount++;
   presentAccDt += dt;
@@ -16909,7 +17057,7 @@ function update(dt) {
   G.slope = roadSlopeAtS(hillDist + G.speedMs * dt);
   G.gradeAccel = playing ? -7.85 * G.slope / Math.sqrt(1 + G.slope * G.slope) : 0;
   // --- input -> speed / steering
-  const gas = playing && (keyDown('gas') || input.gas || input.padGas || autoGas || save.settings.autoAccel);
+  const gas = playing && !CRASH.active && (keyDown('gas') || input.gas || input.padGas || autoGas || save.settings.autoAccel);
   const brake = playing && (keyDown('brake') || input.brake || input.padBrake || (AUTO && autoBrake));
   // GP-004: tilt releases after 300 ms of sensor silence.
   if (input.tiltActive && performance.now() - tiltLastAt > 300) { input.tiltActive = false; input.tiltSteer = 0; }
@@ -17023,16 +17171,27 @@ function update(dt) {
   // WD-105: gravel shoulder (|x| > 4.6) drags and rumbles — usable to
   // dodge, never the fast line. City kerb/parked cars still collide.
   if (playing && Math.abs(G.x) > 4.6 && nextSpeed > 0) nextSpeed = Math.max(0, nextSpeed - 2.6 * dt);
-  G.speedMs = Math.max(0, nextSpeed); // no rollback at standstill: clamp holds 0
+  G.speedMs = Math.max(0, nextSpeed); if (CRASH.active) G.speedMs *= Math.exp(-2.6 * dt);
+  // no rollback at standstill: clamp holds 0
   G.kmh = G.speedMs * 3.6;
   // Phase F: gear shifts (1..6 across this car's top speed) — an upshift plays
   // the gear-shift sound. Drift: handbrake + speed + steering. While
   // drifting the score grows with speed and the car slides wide; letting
   // go banks it (50 pts = 1 coin).
   if (playing) {
-    const gear = gearForKmh(G.kmh, stats.topKmh); // v1.7.0: per-car gear bands, shared with the tachometer
-    if (gear > G.gear && G.kmh > 10) gearShiftSound();
-    G.gear = gear;
+    if (save.settings.transmission === 'manual') {
+      // E up / Q down (also gamepad LB/RB via pollGamepad flags)
+      if (keys.has('KeyE') && !G._gearKeyE) { G.gear = Math.min(6, G.gear + 1); gearShiftSound(); }
+      if (keys.has('KeyQ') && !G._gearKeyQ) { G.gear = Math.max(1, G.gear - 1); gearShiftSound(); }
+      G._gearKeyE = keys.has('KeyE'); G._gearKeyQ = keys.has('KeyQ');
+      // limiter: manual gear caps speed at its band top (+8%)
+      const capMs = GEAR_TOP_FRAC[G.gear - 1] * stats.topKmh * 1.08 / 3.6;
+      if (G.speedMs > capMs) G.speedMs = Math.max(capMs, G.speedMs - 6 * dt);
+    } else {
+      const gear = gearForKmh(G.kmh, stats.topKmh);
+      if (gear > G.gear && G.kmh > 10) gearShiftSound();
+      G.gear = gear;
+    }
   }
   // lateral movement (faster steering at speed, scaled by the car's handling
   // and by surface grip — ice and sand slide wide)
@@ -17098,15 +17257,15 @@ function update(dt) {
       for (const tr of trafficPool) if (tr.active && tr.z < -8 && tr.z > -70 && (!near || tr.z > near.z)) near = tr;
       if (near && Math.random() < pdt * 14) emitRoost(near.group.position.x + (Math.random() < 0.5 ? -0.8 : 0.8),
         roadHeightAtZ(near.z) + 0.14, near.z + 1.9,
-        { color: kind === 'ice' || kind === 'packedSnow' ? 0xeef4fb : 0xaec6d8, size: 0.4, alpha: 0.34, life: 0.55, vy: 1.5, vz: 2.0, grav: 6.0, drag: 0.55, grow: 2.1, vx: 0, vxSpread: 0.7 });
+        (kind === 'ice' || kind === 'packedSnow' ? ROOST_TRAFFIC_ICE : ROOST_TRAFFIC_WET));
     }
     // WD-080: cold exhaust vapour on snow + faint brake dust on dry asphalt.
     if (currentMap.id === 'snow' && Math.random() < pdt * (G.kmh < 30 ? 7 : 3)) {
       emitRoost(G.x + 0.45, G.roadY + 0.32, 2.05,
-        { color: 0xf4f8fc, size: 0.3, alpha: 0.3, life: 0.9, vy: 0.55, vz: 1.1, grav: -0.35, drag: 0.9, grow: 2.6, vx: 0.1, vxSpread: 0.25 });
+        ROOST_EXHAUST);
     } else if (brake && G.kmh > 70 && wet <= 0.12 && Math.random() < pdt * 5) {
       emitRoost(G.x + (Math.random() < 0.5 ? -0.8 : 0.8), G.roadY + 0.18, 1.7,
-        { color: 0x8f8a82, size: 0.42, alpha: 0.18, life: 0.7, vy: 0.7, vz: 1.2, grav: -0.2, drag: 0.8, grow: 2.2, vx: 0, vxSpread: 0.5 });
+        ROOST_BRAKEDUST);
     }
   } else roostAcc = 0;
   if (playing) {
@@ -17187,6 +17346,11 @@ function update(dt) {
     if (seg.position.z > 60) { seg.position.z -= WORLD_LEN; populateSegment(seg, true); }
   }
   if (present) { // v1.13 Step 2: culling + instance buffer uploads once/frame
+    // v1.14 world-bending: segments follow curve centre line + yaw.
+    for (const seg of segments) {
+      seg.position.x = roadCurveOffsetAt(seg.position.z);
+      seg.rotation.y = -Math.atan2(roadCurveOffsetAt(seg.position.z - 20) - roadCurveOffsetAt(seg.position.z + 20), 40);
+    }
     updateSegmentVisibility(); // Task F fog-distance culling
     syncCityInstances(); // Task F instanced palms/lamps follow segments
     syncContactShadows(); // v1.11 one instanced contact-AO layer follows segments/traffic
@@ -17455,8 +17619,8 @@ function update(dt) {
       if (!blocker) continue;
       if (Math.random() > dt * 0.5) continue; // occasional, not instant
       const curLane = LANES.reduce((a, b) => Math.abs(b - t.group.position.x) < Math.abs(a - t.group.position.x) ? b : a, LANES[0]);
-      const options = LANES.filter(l => Math.abs(Math.abs(l - curLane) - 3.5) < 0.1
-        && (reserved === null || Math.abs(l - reserved) >= 1));
+      const options = _laneOptions; options.length = 0;
+      for (const l of LANES) if (Math.abs(Math.abs(l - curLane) - 3.5) < 0.1 && (reserved === null || Math.abs(l - reserved) >= 1)) options.push(l);
       // Prefer the lane away from the blocker side / emptier side.
       for (const target of options) {
         let clear = true;
@@ -17636,6 +17800,11 @@ function update(dt) {
   carBody.position.y = THREE.MathUtils.clamp(carBody.userData._springY - G.roadY, -0.09, 0.09)
     * (save.settings.reduceMotion ? 0.3 : 1);
   carBody.rotation.z += (roll - carBody.rotation.z) * Math.min(1, pdt * 5);
+  if (CRASH.active && !save.settings.reduceMotion) {
+    const cf = Math.min(1, CRASH.t / CRASH.dur), ce = 1 - Math.pow(1 - cf, 3);
+    carBody.rotation.y = CRASH.spinDir * ce * 0.85;
+    carBody.position.y += Math.sin(cf * Math.PI) * 0.22 * (1 - cf);
+  } else if (!CRASH.active && carBody.rotation.y) carBody.rotation.y *= Math.max(0, 1 - pdt * 6);
   // v1.13 Step 5 wheel counter-suspension: tyres stay planted while
   // the body springs/pitches/rolls — each wheel counter-moves against
   // body spring + pitch (by axle z) + roll (by side x), capped so the
@@ -17664,6 +17833,16 @@ function update(dt) {
   updateFarGround(); // v1.9.1: ribbon follows the road profile (throttled)
   setAmbientBaseY(G.roadY);
   updateGhostMesh();
+  // v1.14: traffic drawn on bent road (logic x restored next update)
+  for (const t of trafficPool) if (t.active) {
+    t._laneX = t.group.position.x;
+    t.group.position.x = t._laneX + roadCurveOffsetAt(t.z);
+    t.group.rotation.y = (t._lanePhase === 'move' ? t.group.rotation.y : 0) - roadCurveHeadingAt(t.z);
+  }
+  updateChevronSigns(); updateRockfall(pdt);
+  if ((G.damage || 0) >= 60 && save.settings.damageFx !== false && playing && Math.random() < pdt * 6) {
+    emitRoost(G.x, G.roadY + 0.9, -1.6, ROOST_BRAKEDUST); // engine smoke at high damage
+  }
   } // end present: car visuals
   // --- camera (v1.13 Step 2: presentation, once per rendered frame;
   // easing uses pdt, the accumulated frame time, so feel is unchanged)
@@ -17676,7 +17855,12 @@ function update(dt) {
   let targetFov = camera.fov;
   let targetNear = 0.1, targetFar = 1200; // v1.13: cockpit tightens both (below)
   const cockpitCam = save.settings.camera === 'cockpit' && (G.state === 'playing' || G.state === 'paused');
-  if (SHOT === 'street') {
+  const hoodCam = hoodCamActive();
+  if (PHOTO_DRIVE.on) {
+    camera.position.set(G.x + Math.sin(PHOTO_DRIVE.angle) * PHOTO_DRIVE.dist,
+      G.roadY + 1.9, Math.cos(PHOTO_DRIVE.angle) * PHOTO_DRIVE.dist - 1);
+    camera.lookAt(G.x, G.roadY + 0.7, 0); targetFov = 50;
+  } else if (SHOT === 'street') {
     camera.position.set(0, G.roadY + 2.6, 18);
     camera.lookAt(0, G.roadY + 1.0, -60);
     targetFov = 62;
@@ -17721,6 +17905,11 @@ function update(dt) {
     // Idle animation (menu only, no physics): gentle suspension breathing.
     carGroup.position.y = G.roadY + (save.settings.reduceMotion ? 0 : Math.sin(G.time * 1.4) * 0.012);
     targetFov = 52;
+  } else if (hoodCam) {
+    // v1.14 hood/dash cam: at bonnet, no interior, maximum visibility.
+    camera.position.set(G.x * 0.92, G.roadY + 1.08, -0.9);
+    camera.lookAt(G.x * 0.85 + roadCurveOffsetAt(-30) * 0.4, roadHeightAtZ(-24) + 0.75, -24);
+    targetFov = save.settings.comfortCam ? 68 : 70; targetNear = 0.1; targetFar = 1000;
   } else if (save.settings.camera === 'cockpit' && (G.state === 'playing' || G.state === 'paused')) {
     // Cockpit: driver's eye inside the car — dashboard + steering wheel in
     // view, road ahead through the (hidden) windshield. The exterior shell
@@ -17734,29 +17923,28 @@ function update(dt) {
     if (camera.userData._headSteer === undefined) camera.userData._headSteer = 0;
     camera.userData._headSteer += (G.steer - camera.userData._headSteer) * (1 - Math.exp(-pdt * 5));
     const headSteer = camera.userData._headSteer * motionScale * Math.min(1, G.kmh / 80);
-    const eyeX = G.x + cockpitEye.x + headSteer * 0.035; // lean into the turn
-    // v1.12 RT-006: never glide through the seats — snap when far (camera
-    // switch), ease only for small in-cockpit motion.
-    if (Math.abs(camera.position.z - cockpitEye.z) > 2 || Math.abs(camera.position.x - eyeX) > 2) {
-      camera.position.x = eyeX; camera.position.z = cockpitEye.z;
-    }
-    camera.position.x += (eyeX - camera.position.x) * k;
-    // Task C: eye height is glued to the road (no vertical lag, or the
-    // dash would swallow the eye on a climb); look-ahead aims at the
-    // road height 20 m ahead so crests read naturally.
-    camera.position.y = G.roadY + cockpitEye.y + (carBody.position.y || 0) * 0.5; // GP-031 eye rides the suspension
-    camera.position.z += (cockpitEye.z - camera.position.z) * k;
+    // v1.14: eye anchor parented to carBody — eye pitches/rolls WITH the
+    // car (no back-seat swing downhill). Head sway optional setting.
+    const swayOn = save.settings.headSway !== false;
+    cockpitEyeAnchor.position.set(cockpitEye.x + (swayOn ? headSteer * 0.035 : 0), cockpitEye.y, cockpitEye.z);
+    carGroup.updateMatrixWorld(true);
+    cockpitEyeAnchor.getWorldPosition(_eyeWorld);
+    if (camera.position.distanceToSquared(_eyeWorld) > 4) camera.position.copy(_eyeWorld);
+    camera.position.lerp(_eyeWorld, Math.min(1, k * 1.6));
     if (camera.userData._lookX === undefined) camera.userData._lookX = G.x * 0.85;
     // Look-into-turn: gaze target leads ~2.2 m sideways at full steer
     // (~6 deg at 20 m; ~3 deg under Comfort), eased like the lane follow.
     const lookTargetX = G.x * 0.85 + headSteer * 2.2;
     camera.userData._lookX += (lookTargetX - camera.userData._lookX) * (1 - Math.exp(-pdt * 8)); // GP-031 no yaw swim
-    camera.lookAt(camera.userData._lookX, roadHeightAtZ(-20) + 0.82, -20);
+    // Pitch blend ~65% car pitch: aim between horizon and road-ahead so
+    // dash stays attached but horizon readable on climbs/descents.
+    const pitchBlendY = (roadHeightAtZ(-20) + 0.82) * 0.65 + (camera.position.y - 0.35) * 0.35;
+    camera.lookAt(camera.userData._lookX, pitchBlendY, -20);
     camera.rotation.z += -headSteer * 0.018; // slight head tilt into the turn
     // v1.13 Step 1 (brief 70-80): 72 base under Comfort (default ON, the
     // headache-safe choice), 74 otherwise; aspect floor 70 below keeps
     // ultrawide phones in range. Pillars/roof no longer eat the frame.
-    targetFov = save.settings.comfortCam ? 72 : 74;
+    targetFov = save.settings.cockpitFov || (save.settings.comfortCam ? 72 : 74);
     targetNear = 0.05; // brief ~0.05: dash/wheel headroom, less z-fighting
     targetFar = 900; // still clears the r=700 sky; better depth precision
   } else {
@@ -17833,6 +18021,7 @@ function update(dt) {
     // v1.13 Step 1: high-speed notification mode (CSS shrinks the strip;
     // the toast policy defers/shortens). Change-only class write.
     const drivingFast = G.state === 'playing' && G.kmh >= 120;
+    document.body.classList.toggle('speed-lines', drivingFast && !save.settings.reduceMotion && save.settings.camera !== 'cockpit');
     if (hudCache.drivingFast !== drivingFast) {
       hudCache.drivingFast = drivingFast;
       document.body.classList.toggle('driving-fast', drivingFast);
@@ -17842,7 +18031,7 @@ function update(dt) {
     // Change-only, like every HUD write here; reduceMotion kills the
     // animation via the global body.reduce-motion rule.
     if (typeof hudCache.coins === 'number' && G.coins > hudCache.coins) {
-      const pill = document.querySelector('.hud-stat-coins');
+      const pill = hudCache._coinPill || (hudCache._coinPill = document.querySelector('.hud-stat-coins'));
       if (pill) { pill.classList.remove('pop'); void pill.offsetWidth; pill.classList.add('pop'); }
     }
     hudText('coin-val', 'coins', G.coins);
@@ -18009,6 +18198,165 @@ document.addEventListener('visibilitychange', () => {
   tabHidden = document.hidden;
   if (tabHidden) { lastFrameNow = 0; clock.getDelta(); }
 });
+
+
+// ---- v1.14 chevron bend signs + rockfall (pooled, mountain maps) ----
+const chevronSigns = [];
+{
+  const boardGeo = new THREE.BoxGeometry(1.6, 0.8, 0.08);
+  const boardMat = new THREE.MeshBasicMaterial({ color: 0xffd34d });
+  const postGeo = new THREE.BoxGeometry(0.09, 1.1, 0.09);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x8a939e, roughness: 0.6, metalness: 0.6 });
+  for (let i = 0; i < 8; i++) {
+    const g = new THREE.Group();
+    const b = new THREE.Mesh(boardGeo, boardMat); b.position.y = 1.35; g.add(b);
+    const post = new THREE.Mesh(postGeo, postMat); post.position.y = 0.55; g.add(post);
+    g.visible = false; scene.add(g); chevronSigns.push(g);
+  }
+}
+function updateChevronSigns() {
+  const mountain = ['alpine', 'snow', 'forest'].includes(currentMap.id);
+  for (let i = 0; i < chevronSigns.length; i++) {
+    const g = chevronSigns[i];
+    if (!mountain || G.state === 'menu' || G.state === 'splash') { g.visible = false; continue; }
+    const z = -70 - i * 55;
+    const heading = roadCurveHeadingAt(z);
+    g.visible = Math.abs(heading) > 0.045;
+    if (!g.visible) continue;
+    const side = heading > 0 ? 1 : -1;
+    g.position.set(roadCurveOffsetAt(z) + side * 7.2, roadHeightAtZ(z), z);
+    g.rotation.y = -heading + (side > 0 ? -0.35 : 0.35);
+  }
+}
+const rockfall = { active: false, t: 0, nextAt: 900, mesh: null, x: 0, z: -120 };
+function updateRockfall(dt) {
+  if (!['alpine', 'snow'].includes(currentMap.id) || G.state !== 'playing' || save.settings.weatherMode === 'calm') {
+    if (rockfall.mesh) rockfall.mesh.visible = false;
+    return;
+  }
+  if (!rockfall.mesh) {
+    rockfall.mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0),
+      new THREE.MeshStandardMaterial({ color: 0x6a7078, roughness: 1, flatShading: true }));
+    rockfall.mesh.castShadow = true; scene.add(rockfall.mesh);
+  }
+  if (!rockfall.active && G.distance > rockfall.nextAt) {
+    rockfall.active = true; rockfall.t = 0;
+    rockfall.x = (Math.random() < 0.5 ? -1 : 1) * 8.5; rockfall.z = -130;
+    showToast('Rockfall ahead — watch the road!');
+    showCaption(t('caption.rockfall'));
+  }
+  if (!rockfall.active) { rockfall.mesh.visible = false; return; }
+  rockfall.t += dt;
+  rockfall.z += G.speedMs * dt;
+  const fall = Math.min(1, rockfall.t / 1.6);
+  rockfall.mesh.visible = rockfall.z < 15;
+  rockfall.mesh.position.set(
+    roadCurveOffsetAt(rockfall.z) + rockfall.x * (1 - fall * 0.72),
+    roadHeightAtZ(rockfall.z) + 7 * (1 - fall) * (1 - fall) + 0.5,
+    rockfall.z);
+  rockfall.mesh.rotation.x += dt * 4; rockfall.mesh.rotation.z += dt * 3;
+  // Kid-safe: rock lands at road edge, never blocks a lane / never crashes you.
+  if (rockfall.z > 14) { rockfall.active = false; rockfall.nextAt = G.distance + 1100 + Math.random() * 900; }
+}
+
+// ---- v1.14 Photo Mode from pause (free orbit + filters + save JPEG) ----
+const PHOTO_DRIVE = { on: false, angle: 0.7, dist: 7, filter: 0 };
+const PHOTO_DRIVE_FILTERS = ['none', 'saturate(1.35) contrast(1.08)', 'sepia(.45) contrast(1.05)', 'grayscale(.85) contrast(1.12)', 'hue-rotate(-18deg) saturate(1.2)'];
+function setPhotoDrive(on) {
+  PHOTO_DRIVE.on = !!on;
+  let bar = $('photo-drive-bar');
+  if (on && !bar) {
+    bar = document.createElement('div'); bar.id = 'photo-drive-bar';
+    bar.innerHTML = '<button class="btn small" id="pd-filter">FILTER</button><button class="btn small" id="pd-save">SAVE PHOTO</button><button class="btn ghost small" id="pd-exit">EXIT</button>';
+    document.body.appendChild(bar);
+    $('pd-filter').onclick = () => {
+      PHOTO_DRIVE.filter = (PHOTO_DRIVE.filter + 1) % PHOTO_DRIVE_FILTERS.length;
+      renderer.domElement.style.filter = PHOTO_DRIVE_FILTERS[PHOTO_DRIVE.filter];
+    };
+    $('pd-save').onclick = () => {
+      renderer.render(scene, camera);
+      renderer.domElement.toBlob(blob => {
+        if (!blob) return;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = 'apex-photo-' + Date.now() + '.jpg'; a.click();
+        save.stats.photosTaken = (save.stats.photosTaken || 0) + 1; persistSave();
+      }, 'image/jpeg', 0.9);
+    };
+    $('pd-exit').onclick = () => setPhotoDrive(false);
+    let drag = null;
+    renderer.domElement.addEventListener('pointerdown', e => { if (PHOTO_DRIVE.on) drag = e.clientX; });
+    addEventListener('pointermove', e => {
+      if (PHOTO_DRIVE.on && drag !== null) { PHOTO_DRIVE.angle += (e.clientX - drag) * 0.008; drag = e.clientX; }
+    });
+    addEventListener('pointerup', () => { drag = null; });
+    addEventListener('wheel', e => { if (PHOTO_DRIVE.on) PHOTO_DRIVE.dist = Math.max(3.5, Math.min(14, PHOTO_DRIVE.dist + Math.sign(e.deltaY) * 0.6)); }, { passive: true });
+  }
+  if (bar) bar.classList.toggle('hidden', !on);
+  if (!on) renderer.domElement.style.filter = '';
+  $('pause').classList.toggle('hidden', on);
+  return PHOTO_DRIVE.on;
+}
+function repairCar() {
+  const cost = Math.round((G.damage || 0) * 1.2);
+  if (!G.damage) return { ok: false, reason: 'No damage to repair.' };
+  if (save.coins < cost) return { ok: false, reason: 'Not enough coins (' + cost + ').' };
+  save.coins -= cost; G.damage = 0; persistSave({ flush: true }); refreshMenu();
+  return { ok: true, reason: 'Repaired for ' + cost + ' coins. Good as new!' };
+}
+// ---- v1.14 dev overlay (long-press top-left corner / FPS counter) ----
+let devOverlayEl = null, devOverlayOn = false, devOverlayAt = 0;
+function toggleDevOverlay(force) {
+  devOverlayOn = force !== undefined ? !!force : !devOverlayOn;
+  if (!devOverlayEl) {
+    devOverlayEl = document.createElement('div');
+    devOverlayEl.id = 'dev-overlay';
+    devOverlayEl.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(devOverlayEl);
+  }
+  devOverlayEl.classList.toggle('hidden', !devOverlayOn);
+  return devOverlayOn;
+}
+function updateDevOverlay(nowMs) {
+  if (!devOverlayOn || !devOverlayEl || nowMs - devOverlayAt < 250) return;
+  devOverlayAt = nowMs;
+  const ps = perfState();
+  const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : 'n/a';
+  devOverlayEl.textContent = `FPS ${ps.fps} · ${ps.frameMsAvg}ms avg · p95 ${ps.frameMsP95}ms\ncalls ${ps.drawCalls} · tris ${ps.triangles}\n${ps.quality} · scale ${ps.renderScale} · heap ${mem}\n${currentMap.id} · ${G.state} · ${Math.round(G.kmh)} km/h · dmg ${Math.round(G.damage || 0)}`;
+}
+{ let pressT = 0;
+  addEventListener('pointerdown', e => {
+    if (e.clientX < 90 && e.clientY < 90) pressT = setTimeout(() => toggleDevOverlay(), 700);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => clearTimeout(pressT));
+}
+// ---- v1.14 minimap/compass/altitude (canvas, 5 Hz, no alloc in loop) ----
+let _miniCtx = null, _miniAt = 0;
+function updateMinimap(nowMs) {
+  const cv = $('minimap'); if (!cv) return;
+  const show = (G.state === 'playing' || G.state === 'paused');
+  if (cv.classList.contains('hidden') === show) cv.classList.toggle('hidden', !show);
+  if (!show || nowMs - _miniAt < 200) return;
+  _miniAt = nowMs;
+  if (!_miniCtx) _miniCtx = cv.getContext('2d');
+  const g = _miniCtx, W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = 'rgba(8,12,28,.72)'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#8fd8ff'; g.lineWidth = 5; g.beginPath();
+  for (let i = 0; i <= 20; i++) {
+    const z = -i * 15, x = W / 2 + roadCurveOffsetAt(z) * 1.6, y = H - 12 - i * (H - 24) / 20;
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  g.fillStyle = '#ffd34d';
+  for (const t of trafficPool) if (t.active && t.z < 0 && t.z > -300) {
+    g.fillRect(W / 2 + (t.group.position.x + roadCurveOffsetAt(t.z)) * 1.6 - 2, H - 12 + t.z / 300 * (H - 24) - 2, 4, 4);
+  }
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(W / 2 + G.x * 1.6, H - 12, 4, 0, 7); g.fill();
+  const alt = Math.round(roadHeightAtZ(0) * 8 + (currentMap.id === 'alpine' ? 1450 : currentMap.id === 'snow' ? 980 : 120));
+  const heading = Math.round(((roadCurveHeadingAt(-60) * 57.3) % 360 + 360) % 360);
+  const lbl = $('minimap-label');
+  if (lbl) { const txt = `${alt} m · ${heading}°`; if (lbl.textContent !== txt) lbl.textContent = txt; }
+}
 function frame() {
   requestAnimationFrame(frame);
   pollGamepad(); // GP-002 every rendered frame, not a 120 ms interval
@@ -18053,7 +18401,14 @@ function frame() {
     }
   }
   updateWind(Math.min(rawDt, 0.1)); // v1.13 Step 5 vegetation sway
-  simAccumulator += Math.min(clock.getDelta(), 0.25);
+  const _clockDt = Math.min(clock.getDelta(), 0.25);
+  simAccumulator += CRASH.active ? _clockDt * 0.28 : _clockDt; // v1.14 slow-mo
+  if (CRASH.active && G.state === 'playing') {
+    CRASH.t = (nowMs - (CRASH.startAt || nowMs)) / 1000; // wall clock: slow devices still finish in ~1s
+    if (CRASH.t >= CRASH.dur) finalizeGameOver();
+  }
+  updateDebris(Math.min(rawDt, 0.05));
+  updateDevOverlay(nowMs); updateMinimap(nowMs);
   // v1.13 Step 2: presentation runs on the LAST step of this frame only
   // (see update()). Garage steps present every step (showroom orbit).
   presentFrameSteps = Math.min(MAX_STEPS, Math.floor(simAccumulator / STEP));
@@ -18113,6 +18468,7 @@ function frame() {
   if (!window.__ready) window.__ready = true;
 }
 const lastFrameInfo = { calls: 0, triangles: 0 };
+const _eyeWorld = new THREE.Vector3();
 const _mirrorBB = new THREE.Box3();
 const _mirrorC = new THREE.Vector3(); // Task F mirror-aim temps
 
@@ -18529,6 +18885,25 @@ function setGarageLoading(car, on) {
   }
 }
 let garageModel = null, garageFlames = [], garageReflMat = null;
+const garageBuiltCache = new Map(); // v1.14 carId -> {model, sig, reflMat, flames}
+let garageSlideDir = 1;
+function garageCustomSig(car) {
+  try { return JSON.stringify(save.custom?.[car.id] || {}) + '|' + (save.upgrades[car.id] ? JSON.stringify(save.upgrades[car.id]) : ''); }
+  catch (e) { return ''; }
+}
+let _garagePreloadStarted = false;
+function preloadGarageCars() {
+  if (_garagePreloadStarted) return; _garagePreloadStarted = true;
+  const queue = CARS.filter(c => !modelCache.has(c.id));
+  const next = () => {
+    const car = queue.shift(); if (!car) return;
+    loadCarModel(car).then(() => {
+      try { const g = modelCache.get(car.id); if (g) renderer.compile(g.scene, garageCamera); } catch (e) { /* best-effort */ }
+      idleWork(next);
+    }).catch(() => idleWork(next));
+  };
+  idleWork(next);
+}
 let garageRevealT = 1, garageRotTarget = null, garageShownCarId = null;
 function garageReflOpacity() {
   const q = effectiveQuality();
@@ -18560,9 +18935,29 @@ async function showGarageCar(car) {
   garageCarId = car.id;
   applyCustomToCar(car);
   setGarageAccent(car);
+  // v1.14 instant swap: built car (clone+style+reflection) cached once.
+  const sig = garageCustomSig(car);
+  const cached = garageBuiltCache.get(car.id);
+  if (cached && cached.sig === sig) {
+    for (const entry of garageBuiltCache.values()) entry.model.visible = entry === cached;
+    if (garageSilhouette) { turntable.remove(garageSilhouette); garageSilhouette = null; }
+    if (cached.model.parent !== turntable) turntable.add(cached.model);
+    garageModel = cached.model; garageFlames = cached.flames; garageReflMat = cached.reflMat;
+    garageShownCarId = car.id;
+    setGarageLoading(car, false);
+    const rm2 = save.settings.reduceMotion;
+    garageRevealT = rm2 ? 1 : 0;
+    cached.model.position.x = rm2 ? 0 : garageSlideDir * 1.6; // slide-in
+    cached.model.scale.setScalar(1);
+    const fr2 = garageFrame(car);
+    if (!garageCamInit) { garageCamera.position.copy(fr2.camPos); garageCamera.lookAt(fr2.camLook); garageCamInit = true; garageCamBase = fr2.camPos.clone(); }
+    garageCamTarget = { pos: fr2.camPos, look: fr2.camLook };
+    return;
+  }
   if (!modelCache.has(car.id)) {
     // First view of this car: silhouette + shimmer card immediately,
     // camera already gliding to the new car's framing.
+    for (const e of garageBuiltCache.values()) if (e.model.parent === turntable) turntable.remove(e.model);
     disposeOwnedAssets(turntable);
     garageHighlightMesh = null;
     turntable.clear();
@@ -18588,6 +18983,7 @@ async function showGarageCar(car) {
   // materials, plates, merged reflection geometry) before clearing.
   // v1.8 Phase 4: the swap happens only once the new model is ready, so
   // a customise change on the same car never flashes an empty stage.
+  for (const e of garageBuiltCache.values()) if (e.model.parent === turntable) turntable.remove(e.model);
   disposeOwnedAssets(turntable);
   garageHighlightMesh = null; // the old ring went with the old model
   turntable.clear();
@@ -18707,6 +19103,11 @@ async function showGarageCar(car) {
     }
   }
   if (garageBlob) garageBlob.scale.set(car.width + 1.6, car.length + 1.6, 1);
+  { const old = garageBuiltCache.get(car.id);
+    if (old && old.model !== model) disposeOwnedAssets(old.model);
+    garageBuiltCache.set(car.id, { model, sig: garageCustomSig(car), reflMat: garageReflMat, flames: garageFlames });
+    model.visible = true; model.position.x = save.settings.reduceMotion ? 0 : garageSlideDir * 1.6;
+  }
   // Reveal: gentle scale settle + ease back to the hero angle when the
   // CAR changed (a customise rebuild of the same car keeps the angle
   // the player dragged to). reduceMotion: instant, no motion.
@@ -18829,6 +19230,7 @@ function updateGarage(dt) {
     const e = 1 - Math.pow(1 - garageRevealT, 3);
     garageModel.scale.setScalar(0.97 + 0.03 * e);
     garageModel.position.y = -0.05 * (1 - e);
+    garageModel.position.x *= Math.max(0, 1 - dt * 7); // v1.14 slide-in ease
   }
   // Loading silhouette breathes; the stage ring pulses while loading.
   if (garageSilhouette && !rm) {
@@ -19039,6 +19441,7 @@ $('btn-garage-stats').onclick = () => {
   b.setAttribute('aria-expanded', String(open));
 };
 function stepGarage(dir) {
+  garageSlideDir = dir >= 0 ? 1 : -1;
   garageIndex = (garageIndex + dir + CARS.length) % CARS.length;
   garageMsg('', true);
   refreshGarage();
@@ -20125,6 +20528,11 @@ window.__game = {
   padsState: () => boostPads.map(pd => ({ active: pd.active, lane: pd.lane, z: +pd.mesh.position.z.toFixed(1) })),
   gatesState: () => bonusGates.map(gt => ({ active: gt.active, lane: gt.lane, z: +gt.mesh.position.z.toFixed(1) })),
   replayState, replayImage: () => replayImg, showReplay,
+  crashState: () => ({ active: CRASH.active, t: +CRASH.t.toFixed(2), dur: CRASH.dur, damage: G.damage || 0, debris: !!(debrisPoints && debrisPoints.visible) }),
+  curveState, toggleDevOverlay, devOverlay: () => devOverlayOn,
+  setPhotoDrive, photoDrive: () => ({ ...PHOTO_DRIVE }), repairCar,
+  garageCacheState: () => ({ built: [...garageBuiltCache.keys()], models: modelCache.size, shown: garageShownCarId }),
+  preloadGarageCars, eyeAnchor: () => { const v = new THREE.Vector3(); cockpitEyeAnchor.getWorldPosition(v); return { x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), parent: cockpitEyeAnchor.parent === carBody }; },
   parkedState: () => currentMap.id === 'city'
     ? parkedCars.map(m => ({ z: +(((m.parent ? m.parent.position.z : 0) + m.position.z)).toFixed(1), x: +m.position.x.toFixed(1) })).sort((a, b) => a.z - b.z)
     : [],
