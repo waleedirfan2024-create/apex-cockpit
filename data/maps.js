@@ -52,7 +52,7 @@ export const MAPS = [
     hemi: { sky: 0xcfe0ff, ground: 0x7e8c9e, intensity: 0.62 }, exposure: 0.92, fill: 0.34,
     // Redesign Phase E: fog far 360 -> 480 so the ridge peaks keep their
     // rock shading instead of haze-flattening to white triangles.
-    terrain: { color: 0xc7d6e4, amp: 3.6 }, ground: 0xc7d6e4, particles: 'snow' },
+    terrain: { color: 0xc7d6e4, amp: 15 }, ground: 0xc7d6e4, particles: 'snow' },
   { id: 'forest', name: 'Forest Trail', tagline: 'FOREST TRAIL · ENDLESS DRIVE',
     desc: 'Dense pines, ferns and fallen leaves on a winding dirt road.',
     difficulty: 'Medium', loose: { kind: 'dirt', grip: 0.72, chance: 0.3 }, weather: 'Mild · Rain & mist', road: 'Forest road', roadGrip: 0.95,
@@ -80,7 +80,7 @@ export const MAPS = [
     // Phase E: stronger rolling terrain (clearings + undulation read at speed).
     // Redesign Phase E: fog far 260 -> 340 so the treeline ridges keep
     // their green instead of washing to grey domes.
-    terrain: { color: 0x43702f, amp: 3.1 }, ground: 0x5a5a5a, particles: 'leaves' }, // Phase A (A6d): ground 0x565a50 -> neutral 0x5a5a5a — the env-map ground disc (map.ground) was the green bounce onto white paint; terrain green is untouched
+    terrain: { color: 0x43702f, amp: 9 }, ground: 0x5a5a5a, particles: 'leaves' }, // Phase A (A6d): ground 0x565a50 -> neutral 0x5a5a5a — the env-map ground disc (map.ground) was the green bounce onto white paint; terrain green is untouched
   { id: 'highway', name: 'Highway Hills', tagline: 'HIGHWAY HILLS · ENDLESS DRIVE',
     desc: 'Open multi-lane highway through rolling green hills and farms.',
     difficulty: 'Easy', loose: null, weather: 'Clear · Rain fronts', road: 'Asphalt', roadGrip: 1.0,
@@ -90,5 +90,12 @@ export const MAPS = [
     // Phase E: taller rolling hills so the skyline is never a flat plane.
     // Redesign Phase E: amp 2.8 -> 3.2 for more elevation read at speed.
     terrain: { color: 0x528236, amp: 3.5 }, ground: 0x47742c, particles: 'leaves' }, // WD-070 highway seeds/leaves
+  { id: 'alpine', name: 'Alpine Pass', tagline: 'ALPINE PASS · MOUNTAIN DRIVE',
+    desc: 'Hairpins, cliffs, guard rails and towering snowy peaks.',
+    difficulty: 'Hard', loose: { kind: 'ice', grip: 0.4, chance: 0.3 }, weather: 'Cold · Snow & fog', road: 'Mountain road', roadGrip: 0.88,
+    sky: { top: 0x1d4e89, mid: 0x6fa8d8, hor: 0xdcecf8, glow: 0xffffff },
+    fog: { color: 0xa8c2da, near: 70, far: 520 }, sun: { color: 0xfff4e0, intensity: 2.6, dir: [0.4, 0.55, -0.7] },
+    hemi: { sky: 0xd8ecff, ground: 0x6a7a8a, intensity: 0.66 }, exposure: 1.0, fill: 0.36,
+    terrain: { color: 0x7d94a8, amp: 22 }, ground: 0x7e96ac, particles: 'snow' },
 ];
 export function mapById(id) { return MAPS.find(m => m.id === id) || MAPS[0]; }

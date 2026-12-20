@@ -100,6 +100,13 @@ export const MISSIONS = [
   { id: 'highway-5', map: 'highway', name: 'Coast to Coast', type: 'timed', target: 3000, timeLimit: 120,
     desc: 'Cover 3 km of highway in 2 minutes or less.',
     objective: 'Drive 3,000 m in 120 s', reward: 520 },
+  { id: 'alpine-1', map: 'alpine', name: 'Mountain Descent', type: 'distance', target: 2000, reward: 220,
+    desc: 'Descend Alpine Pass for 2 km through the hairpins.' },
+  { id: 'alpine-2', map: 'alpine', name: 'Hill Climb', type: 'timed', target: 2500, timeLimit: 150, reward: 300,
+    desc: 'Climb 2.5 km of Alpine Pass in 150 seconds or less.' },
+  { id: 'alpine-3', map: 'alpine', name: 'Hairpin Hero', type: 'nearmiss', target: 3, reward: 260,
+    desc: 'Score 3 near-misses on Alpine Pass (above 60 km/h).' },
+
 ];
 
 export function missionById(id) { return MISSIONS.find(m => m.id === id) || null; }
