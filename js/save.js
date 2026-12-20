@@ -54,6 +54,7 @@ let saveRecovered = null;
 // Declared up here (not next to persistSave) because the module calls
 // persistSave() at load time, before the later declarations run.
 let persistSuppressed = false;
+let _persistTimer = 0, _lastPersistAt = 0; // v1.14 debounce (early: persistSave runs at import)
 let _lastPersistJson = null; // SY-009 (declared early: persistSave runs at import)
 export function suppressPersist() { persistSuppressed = true; }
 // SY-002: every storage touch goes through this adapter. Blocked cookies /
@@ -150,6 +151,10 @@ export const DEFAULT_SETTINGS = {
   // everyone, Reduce Motion stays the stronger setting); brightness is
   // an exposure multiplier (0.9 soft / 1 normal / 1.1 bright).
   comfortCam: true, brightness: 1,
+  // v1.14: hood camera, cockpit FOV/head-sway, left-handed HUD,
+  // manual gears, damage visuals. All default to v1.13 behaviour.
+  cockpitFov: 74, headSway: true, leftHanded: false,
+  transmission: 'auto', damageFx: true,
   // v1.7.0 Task G: UI language ('en' | 'ur', Urdu is RTL). Core UI is
   // translated (js/i18n.js); deep content falls back to English.
   language: 'en',
@@ -245,7 +250,10 @@ function sanitizeSettings(st) {
     st[k] = Math.max(0, Math.min(1, _num(st[k], DEFAULT_SETTINGS[k])));
   }
   st.sensitivity = Math.max(0.5, Math.min(2, _num(st.sensitivity, 1)));
-  if (!['chase', 'cockpit'].includes(st.camera)) st.camera = 'chase';
+  if (!['chase', 'cockpit', 'hood'].includes(st.camera)) st.camera = 'chase';
+  st.cockpitFov = Math.max(62, Math.min(86, _num(st.cockpitFov, 74)));
+  if (!['auto', 'manual'].includes(st.transmission)) st.transmission = 'auto';
+  for (const k of ['headSway', 'leftHanded', 'damageFx']) st[k] = st[k] !== false && !!st[k] ? true : (k === 'leftHanded' ? !!st[k] : st[k] !== false);
   if (!['wheel', 'buttons'].includes(st.controls)) st.controls = 'wheel';
   if (!['S', 'M', 'L'].includes(st.hudScale)) st.hudScale = 'M';
   if (!['S', 'M', 'L'].includes(st.textSize)) st.textSize = 'M';
@@ -546,11 +554,24 @@ export function loadSave() {
 }
 export const save = loadSave();
 // (main.js restores the persisted mute state from save.settings.muted.)
-persistSave(); // make the v1 file (and any migration) durable on first boot
-export function persistSave() {
+persistSave({ flush: true }); // make the v1 file durable on first boot
+export function flushPersistSave() { return persistSave({ flush: true }); }
+export function persistSave(opts) {
+  // v1.14: coalesce bursts — first write immediate, repeats within
+  // 300 ms collapse into ONE trailing write. flush:true (beforeunload,
+  // visibility-hidden, import/undo, crash-finalise) writes synchronously.
+  const now = Date.now();
+  if (!(opts && opts.flush) && _lastPersistAt && now - _lastPersistAt < 300) {
+    if (!_persistTimer && typeof setTimeout === 'function') {
+      _persistTimer = setTimeout(() => { _persistTimer = 0; persistSave({ flush: true }); }, 300);
+    }
+    return true;
+  }
+  if (_persistTimer) { clearTimeout(_persistTimer); _persistTimer = 0; }
+  _lastPersistAt = now;
   if (persistSuppressed) return false;
   if (save.stats) save.stats.maxWallet = Math.max(save.stats.maxWallet || 0, save.coins);
-  save.lastSeenAt = Date.now(); // SY-021
+  if (!save.lastSeenAt || Date.now() - save.lastSeenAt > 30000) save.lastSeenAt = Date.now(); // SY-021 (v1.14: no churn defeating unchanged-skip)
   let json;
   try { json = JSON.stringify(save); } catch (e) { console.warn('save serialise failed', e); return false; }
   if (json === _lastPersistJson) return true; // SY-009 unchanged: skip the writes
@@ -607,7 +628,7 @@ export function importSaveJSON(text) {
   for (const k of Object.keys(save)) delete save[k];
   Object.assign(save, migrated);
   _lastPersistJson = null;
-  persistSave();
+  persistSave({ flush: true });
   return { ok: true, canUndo: !!storageGet(SAVE_PREIMPORT_KEY) };
 }
 export function undoImportSave() {
@@ -620,7 +641,7 @@ export function undoImportSave() {
   for (const k of Object.keys(save)) delete save[k];
   Object.assign(save, restored);
   _lastPersistJson = null;
-  persistSave();
+  persistSave({ flush: true });
   storageRemove(SAVE_PREIMPORT_KEY);
   return { ok: true };
 }
