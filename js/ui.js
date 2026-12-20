@@ -17,10 +17,18 @@ export function show(el, on) { el.classList.toggle('hidden', !on); }
 // Floating score popups (+25, NEAR MISS, CHECKPOINT…). Top-edge strip,
 // at most 3 at once (oldest dropped), short life, dark chip behind the
 // text so gold-on-snow stays readable (UI-132).
+let _lastPopupAt = 0;
 export function popup(text, small = false) {
   const layer = $('popup-layer');
   if (!layer || !text) return;
-  while (layer.children.length >= 3) layer.firstChild.remove();
+  // v1.14.1 (owner device feedback): ONE score popup at a time while
+  // driving, with a cooldown — coin/near-miss/checkpoint popups were
+  // stacking three-deep in front of the road on phones. The score and
+  // coin totals stay live in the HUD, so a dropped popup loses nothing.
+  const now = performance.now();
+  if (document.body.classList.contains('playing') && now - _lastPopupAt < 900) return;
+  _lastPopupAt = now;
+  while (layer.children.length >= 1) layer.firstChild.remove();
   const d = document.createElement('div');
   d.className = 'popup' + (small ? ' small' : '');
   d.textContent = text;
@@ -30,7 +38,7 @@ export function popup(text, small = false) {
   // popups clear sooner so the strip empties; Reduce Motion keeps the
   // longer, calmer life — accessibility wins over speed shortening.
   const fast = document.body.classList.contains('driving-fast');
-  setTimeout(() => d.remove(), reduce ? 1800 : fast ? 1000 : 1450);
+  setTimeout(() => d.remove(), reduce ? 1600 : fast ? 800 : 1100);
 }
 export function clearPopups() {
   const layer = $('popup-layer');
@@ -41,7 +49,7 @@ const toastQueue = []; // { text, deferrable } — one at a time, timer on show
 let toastShowing = false;
 let toastTimer = 0;
 let toastRetryTimer = 0;
-const TOAST_MAX_QUEUE = 6;
+const TOAST_MAX_QUEUE = 3; // v1.14.1: stale toasts drop instead of reading out for half a minute
 // v1.13 Step 1: main.js registers a policy (speed/state aware). It returns
 // 'defer' (hold in queue, retry shortly — long/non-critical messages wait
 // for a slowdown or the results screen), 'short' (show now, briefer life
@@ -49,7 +57,7 @@ const TOAST_MAX_QUEUE = 6;
 let toastPolicy = null;
 export function setToastPolicy(fn) { toastPolicy = typeof fn === 'function' ? fn : null; }
 function toastDuration(text) {
-  return Math.max(2600, Math.min(4200, 1900 + String(text).length * 34));
+  return Math.max(1900, Math.min(3200, 1500 + String(text).length * 26)); // v1.14.1 shorter
 }
 function flushToasts() {
   if (toastShowing) return;
