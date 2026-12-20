@@ -87,7 +87,7 @@ h1,h2,h3,.btn,.btn-gold,.btn-big{font-family:"Fredoka","Rubik",system-ui,sans-se
   #touch{position:fixed;inset:0;pointer-events:none;z-index:6;}
   #wheel{position:absolute;left:22px;bottom:22px;width:150px;height:150px;border-radius:50%;
     background:rgba(10,12,34,.42);border:2px solid rgba(255,255,255,.3);pointer-events:auto;
-    touch-action:none;backdrop-filter:blur(2px);}
+    touch-action:none;}
   #wheel .hub{position:absolute;left:50%;top:50%;width:64px;height:64px;border-radius:50%;
     background:rgba(255,181,46,.9);transform:translate(-50%,-50%);
     box-shadow:0 0 0 6px rgba(255,181,46,.25);transition:box-shadow .12s;}
@@ -1384,7 +1384,7 @@ body.text-l .hub-hero .menu-play{font-size:26px!important}
 #result-xp .xp-bar i,#go-xp .xp-bar i{transition:width 1.2s ease;}
 #result-xp-text,#go-xp-text{font-size:12px;font-weight:700;color:#ffd98a;}
 /* Pause: the frozen game stays visible behind a blurred panel. */
-#pause{background:rgba(8,10,24,.45);backdrop-filter:blur(10px) saturate(1.25);-webkit-backdrop-filter:blur(10px) saturate(1.25);}
+#pause{background:rgba(8,10,24,.45);}
 #pause .panel{background:rgba(13,16,38,.82);}
 #pause-stats .v{font-size:22px;}
 /* Missions: tiered cards with a star per mission. */
@@ -2469,7 +2469,7 @@ input[type="text"]:focus{border-color:var(--accent);outline:none;box-shadow:0 0 
 #loading-tip{font-size:15px;line-height:1.5;color:var(--text-1);font-weight:600;}
 
 /* ---- pause / results / game over / celebrations ---- */
-#pause{background:rgba(4,6,18,.52);backdrop-filter:blur(9px) saturate(1.2);-webkit-backdrop-filter:blur(9px) saturate(1.2);}
+#pause{background:rgba(4,6,18,.52);}
 #pause .panel{background:var(--glass-bg);}
 #pause-stats .v{font-size:25px;}
 #gameover{background:radial-gradient(110% 90% at 50% 0%,rgba(120,26,44,.38),rgba(10,4,14,.86) 68%) !important;}
@@ -2640,7 +2640,7 @@ body.reduce-motion .crate-art svg,body.reduce-motion .hub-flare{animation:none;}
    body class is set from the persisted preset in applySettings(). */
 body.gfx-low .panel,body.gfx-low .hub-card,body.gfx-low .mode-card-hub,
 body.gfx-low .hub-player,body.gfx-low #loading .box,body.gfx-low #pause{
-  backdrop-filter:none;-webkit-backdrop-filter:none;}
+  backdrop-filter:none;}
 
 /* Phase 5 hub fit pass (eye-checked at 1280x720): the car card set the
    row height and the 3-quest preview pushed tips below the fold.
@@ -2801,8 +2801,8 @@ body.gfx-low .hub-player,body.gfx-low #loading .box,body.gfx-low #pause{
   background:var(--hud-glass);border:1px solid var(--hud-border);
   border-radius:var(--hud-radius);box-shadow:var(--hud-shadow),var(--glass-highlight);
   color:var(--text-1);text-shadow:var(--hud-text-shadow);
-  backdrop-filter:blur(var(--hud-blur)) saturate(1.2);
-  -webkit-backdrop-filter:blur(var(--hud-blur)) saturate(1.2);
+  
+  
   font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none;}
 #hud .ic{vertical-align:-3px;}
 
@@ -2903,7 +2903,7 @@ body.cockpit-view #hud-speed::after{display:none;}
 #hud .icon-btn{background:var(--hud-glass-soft);border:1px solid var(--hud-border);
   border-radius:14px;box-shadow:var(--hud-shadow),var(--glass-highlight);
   color:var(--text-1);font-family:var(--font-display);font-weight:600;
-  backdrop-filter:blur(var(--hud-blur));-webkit-backdrop-filter:blur(var(--hud-blur));
+  
   transition:border-color var(--dur-fast),background var(--dur-fast),transform var(--dur-fast);}
 #hud .icon-btn:hover{border-color:var(--accent);background:rgba(53,208,255,.16);filter:none;}
 #hud .icon-btn:active{transform:scale(.93);background:rgba(53,208,255,.28);}
@@ -2932,7 +2932,7 @@ body.cockpit-view #hud-speed::after{display:none;}
   border:1.5px solid rgba(255,255,255,.3);border-radius:999px;padding:6px 12px;
   font-size:13.5px;font-weight:800;color:var(--text-1);text-shadow:var(--hud-text-shadow);
   box-shadow:var(--hud-shadow),var(--glass-highlight);font-variant-numeric:tabular-nums;
-  backdrop-filter:blur(var(--hud-blur));-webkit-backdrop-filter:blur(var(--hud-blur));}
+  }
 .pu-chip .ic{width:17px;height:17px;}
 #hud-drift,#hud-assist,#hud-lights{position:static;font-size:13px;font-weight:800;
   padding:6px 12px;border-radius:999px;}
@@ -2950,7 +2950,7 @@ body.cockpit-view #hud-speed::after{display:none;}
 /* --- nitro button + meter (bottom-right, above pedals) --- */
 #hud-nitro{width:118px;padding:8px;background:var(--hud-glass);border:1px solid rgba(255,140,40,.5);
   border-radius:18px;box-shadow:var(--hud-shadow),var(--glass-highlight);
-  backdrop-filter:blur(var(--hud-blur));-webkit-backdrop-filter:blur(var(--hud-blur));}
+  }
 #btn-nitro{min-height:50px;border-radius:13px;border:1px solid rgba(255,255,255,.55);
   background:var(--nitro-grad);color:var(--nitro-ink);
   font-family:var(--font-display);font-size:17px;font-weight:700;letter-spacing:.05em;
@@ -2996,7 +2996,7 @@ body.cockpit-view #hud-speed::after{display:none;}
 #ach-toast{top:calc(118px + var(--safe-t));}
 .toast-item{font-size:15.5px;font-weight:800;padding:11px 20px;border-radius:999px;
   color:#ffe1a0;text-shadow:var(--hud-text-shadow);
-  backdrop-filter:blur(var(--hud-blur));-webkit-backdrop-filter:blur(var(--hud-blur));}
+  }
 #sound-captions{border-radius:999px;padding:9px 20px;font-size:15.5px;
   border-color:rgba(160,200,255,.45);}
 #fps-counter{border-radius:999px;padding:6px 12px;color:#a8e9ff;font-weight:800;}
@@ -3030,7 +3030,7 @@ body.cockpit-view #hud-speed::after{display:none;}
     radial-gradient(circle,rgba(9,13,32,.28) 58%,rgba(9,13,32,.55) 72%,rgba(20,28,58,.72) 100%);
   border:3px solid rgba(190,220,255,.55);
   box-shadow:var(--hud-shadow),inset 0 0 0 10px rgba(10,14,34,.55),inset 0 0 34px rgba(0,0,0,.5);
-  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);}
+  }
 #wheel::before{content:"";position:absolute;inset:13%;border-radius:50%;pointer-events:none;
   background:
     linear-gradient(90deg,transparent 46.5%,rgba(190,220,255,.4) 46.5%,rgba(190,220,255,.4) 53.5%,transparent 53.5%),
@@ -3150,10 +3150,10 @@ body.high-contrast #sound-captions,body.high-contrast #fps-counter,
 body.high-contrast .pu-chip,body.high-contrast #hud-nitro,
 body.high-contrast .toast-item{
   background:rgba(3,5,14,.97);border:2px solid #ffd34d;color:#fff;
-  backdrop-filter:none;-webkit-backdrop-filter:none;}
+  backdrop-filter:none;}
 body.high-contrast #hud .icon-btn,body.high-contrast #steer-btns button{
   background:rgba(3,5,14,.97);border:2px solid #fff;color:#fff;
-  backdrop-filter:none;-webkit-backdrop-filter:none;}
+  backdrop-filter:none;}
 body.high-contrast #hud-objective .obj-prog,body.high-contrast #hud-weather-grip,
 body.high-contrast #hud-speed .coins .lbl,body.high-contrast .hud-stat-lbl{color:#fff;}
 body.high-contrast .hud-stat{background:rgba(3,5,14,.9);border-color:#fff;color:#fff;}
@@ -3165,7 +3165,7 @@ body.gfx-low #hud-event,body.gfx-low #weather-tip,body.gfx-low .pip-bubble,
 body.gfx-low .pu-chip,body.gfx-low #hud-nitro,body.gfx-low .toast-item,
 body.gfx-low #sound-captions,body.gfx-low #wheel,body.gfx-low .pedal,
 body.gfx-low #steer-btns button{
-  backdrop-filter:none;-webkit-backdrop-filter:none;}
+  backdrop-filter:none;}
 
 /* Phase 6 fit pass (eye/audit-checked): weather chip wraps to two lines
    with BRAKE EARLY, so its radius is a card radius, not a pill; the
@@ -3374,7 +3374,7 @@ body.gfx-low #steer-btns button{
 /* --- realistic steering wheel (all touch sizes) --- */
 #wheel{background:radial-gradient(circle,rgba(5,8,18,.08) 52%,rgba(5,8,18,.34) 72%,rgba(5,8,18,.58) 100%);
   border:0;box-shadow:0 14px 30px rgba(0,0,0,.42),inset 0 0 0 1px rgba(255,255,255,.12);
-  backdrop-filter:none;-webkit-backdrop-filter:none;overflow:visible;}
+  backdrop-filter:none;overflow:visible;}
 #wheel::before{display:none;}
 #wheel .wheel-column{position:absolute;left:50%;top:58%;width:34%;height:48%;
   transform:translateX(-50%);border-radius:0 0 18px 18px;pointer-events:none;
@@ -3386,7 +3386,7 @@ body.gfx-low #steer-btns button{
 #wheel:active{border-color:transparent;}
 #wheel:active .wheel-rotor{filter:drop-shadow(0 5px 8px rgba(0,0,0,.5)) brightness(1.08);}
 #wheel .lbl{bottom:-17px;font-size:10px;letter-spacing:.24em;opacity:.72;}
-body.gfx-low #wheel{backdrop-filter:none;-webkit-backdrop-filter:none;}
+body.gfx-low #wheel{backdrop-filter:none;}
 .pause-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:2px 0 12px;}
 .pause-controls .btn{min-height:44px;}
 
@@ -3394,7 +3394,7 @@ body.gfx-low #wheel{backdrop-filter:none;-webkit-backdrop-filter:none;}
 @media (orientation:landscape) and (pointer:coarse) and (max-height:760px){
   #hud::before{background:linear-gradient(180deg,rgba(4,6,18,.34),rgba(4,6,18,0) 62px),
     linear-gradient(0deg,rgba(4,6,18,.24),rgba(4,6,18,0) 72px);}
-  #hud .hud-chip,#hud-event,.pu-chip,#hud-nitro,.toast-item{backdrop-filter:none;-webkit-backdrop-filter:none;
+  #hud .hud-chip,#hud-event,.pu-chip,#hud-nitro,.toast-item{backdrop-filter:none;
     box-shadow:0 3px 12px rgba(0,0,0,.34);}
   /* left top strip: pause + camera + horn only */
   #hud-topleft{top:calc(6px + var(--safe-t));left:calc(8px + var(--safe-l));gap:5px;max-width:none;pointer-events:none;}
@@ -3663,7 +3663,7 @@ body.gfx-low #customise .panel,body.gfx-low #photo .panel,body.gfx-low #upgrades
 .load-tip-label{background:rgba(56,182,227,.18);color:#a8e2f8;border:1px solid rgba(120,200,240,.5);}
 
 /* ---- results / pause / celebrations ---- */
-#pause{backdrop-filter:blur(7px) saturate(1.1);-webkit-backdrop-filter:blur(7px) saturate(1.1);}
+#pause{}
 .res-stars .star.on{text-shadow:0 0 10px rgba(245,185,33,.55);}
 .pb-banner{border-radius:12px;}
 .reward-pop{border-radius:999px;}
@@ -3751,7 +3751,7 @@ body.gfx-low #hud .hud-chip,body.gfx-low #hud .icon-btn,body.gfx-low #hud-combo,
 body.gfx-low #hud-event,body.gfx-low #weather-tip,body.gfx-low .pip-bubble,
 body.gfx-low .pu-chip,body.gfx-low #hud-nitro,body.gfx-low .toast-item,
 body.gfx-low #sound-captions,body.gfx-low .pedal,body.gfx-low #steer-btns button{
-  backdrop-filter:none;-webkit-backdrop-filter:none;}
+  backdrop-filter:none;}
 body.gfx-low .panel,body.gfx-low #hud-speed{box-shadow:0 8px 20px rgba(0,0,0,.5);}
 body.gfx-low .btn,body.gfx-low .btn.gold,body.gfx-low .hub-hero .menu-play{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,0,0,.42);}
@@ -4347,3 +4347,67 @@ body.text-l .hub-nav-btn > span:not(.nav-badge){font-size:10px;}
   #onboard .set-row{margin-top:0;}
   #onboard .sub{margin:0;}
 }
+
+/* ================= v1.14 Phase 4: ONE clean HUD system =================
+   Final layer: grid zones, safe-area insets, >=56px targets, no blur
+   over gameplay. Older layered rules above are superseded here. */
+:root{--hud-safe-t:max(10px,env(safe-area-inset-top));--hud-safe-r:max(10px,env(safe-area-inset-right));--hud-safe-b:max(10px,env(safe-area-inset-bottom));--hud-safe-l:max(10px,env(safe-area-inset-left));}
+#hud .hud-chip,#hud-event,.pu-chip,#hud-nitro,.toast-item,#pause,#gameover,#result,#replay,#wheel,.icon-btn,#minimap-wrap{
+  backdrop-filter:none !important;}
+#hud-topleft{top:var(--hud-safe-t);left:var(--hud-safe-l);}
+#hud-speed{top:var(--hud-safe-t);right:var(--hud-safe-r);}
+#hud-btns{position:fixed;left:var(--hud-safe-l);top:calc(var(--hud-safe-t) + 118px);
+  display:grid;grid-template-columns:56px;gap:8px;z-index:30;}
+#hud-btns .icon-btn,#btn-pause{width:56px;height:56px;min-width:56px;min-height:56px;
+  border-radius:16px;display:flex;align-items:center;justify-content:center;
+  background:rgba(8,12,30,.78);color:#fff;font-size:11px;font-weight:800;overflow:hidden;}
+#hud-btns .icon-btn .ic{width:26px;height:26px;flex:none;}
+#btn-camera{font-size:0;} #btn-camera .ic{width:28px;height:28px;}
+.hud-stat .lbl,.hud-stat-lbl{display:inline !important;font-size:10px;letter-spacing:.06em;opacity:.85;margin-right:3px;}
+#wheel{left:calc(var(--hud-safe-l) + 64px);bottom:var(--hud-safe-b);max-width:34vw;}
+#wheel .lbl{position:absolute;left:50%;transform:translateX(-50%);bottom:4px;}
+#pedals{right:var(--hud-safe-r);bottom:var(--hud-safe-b);}
+#hud-nitro{right:var(--hud-safe-r);bottom:calc(var(--hud-safe-b) + 150px);max-width:120px;}
+#minimap-wrap{position:fixed;right:var(--hud-safe-r);top:calc(var(--hud-safe-t) + 104px);z-index:25;
+  border-radius:14px;overflow:hidden;background:rgba(8,12,28,.72);border:1px solid rgba(160,200,255,.35);}
+#minimap{display:block;width:82px;height:112px;}
+#minimap-label{font-size:11px;font-weight:800;color:#dff2ff;text-align:center;padding:2px 4px;background:rgba(8,12,28,.85);}
+#dev-overlay{position:fixed;left:var(--hud-safe-l);bottom:calc(var(--hud-safe-b) + 190px);z-index:90;
+  background:rgba(0,0,0,.82);color:#7dff9a;font:12px/1.5 monospace;padding:8px 10px;border-radius:10px;
+  white-space:pre;pointer-events:none;}
+body.left-handed #hud-topleft{left:auto;right:var(--hud-safe-r);}
+body.left-handed #hud-speed{right:auto;left:var(--hud-safe-l);}
+body.left-handed #hud-btns{left:auto;right:var(--hud-safe-r);}
+body.left-handed #wheel{left:auto;right:calc(var(--hud-safe-r) + 64px);}
+body.left-handed #pedals{right:auto;left:var(--hud-safe-l);}
+body.left-handed #hud-nitro{right:auto;left:var(--hud-safe-l);}
+body.left-handed #minimap-wrap{right:auto;left:var(--hud-safe-l);}
+@media (max-height:430px){
+  #hud-btns{top:calc(var(--hud-safe-t) + 92px);grid-template-columns:56px 56px;}
+  #minimap{width:64px;height:84px;} #minimap-wrap{top:calc(var(--hud-safe-t) + 88px);}
+  #hud-nitro{bottom:calc(var(--hud-safe-b) + 128px);}
+}
+@media (max-width:520px){#minimap-wrap{display:none;}}
+#photo-drive-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--hud-safe-b);z-index:80;
+  display:flex;gap:8px;background:rgba(8,12,30,.88);padding:8px;border-radius:16px;}
+
+body.speed-lines #hud::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:5;
+ background:radial-gradient(ellipse at center,transparent 55%,rgba(255,255,255,.10) 82%,transparent 100%);}
+/* v1.14 HUD layout corrections (eye-checked 640x360) */
+#hud-btns{top:calc(var(--hud-safe-t) + 64px);grid-template-columns:56px 56px;}
+#hud-objective,#hud-weather,#hud-hill{margin-left:124px;max-width:300px;}
+#minimap-wrap{top:calc(var(--hud-safe-t) + 92px);}
+#minimap{width:66px;height:86px;}
+#hud-nitro{bottom:calc(var(--hud-safe-b) + 118px);}
+body.left-handed #hud-objective,body.left-handed #hud-weather,body.left-handed #hud-hill{margin-left:0;margin-right:124px;}
+#btn-camera::after{content:none !important;}
+#hud-btns{grid-template-columns:auto auto;}
+#hud-btns .icon-btn{width:auto;min-width:56px;padding:0 10px;}
+#hud-nitro{right:calc(var(--hud-safe-r) + 86px);}
+body.left-handed #hud-nitro{right:auto;left:calc(var(--hud-safe-l) + 86px);}
+#dev-overlay{bottom:auto;top:calc(var(--hud-safe-t) + 190px);}
+#hud-btns{right:auto;width:max-content;}
+#hud-nitro{left:auto;width:max-content;}
+body.left-handed #hud-btns{left:auto;right:var(--hud-safe-r);}
+body.left-handed #hud-nitro{left:calc(var(--hud-safe-l) + 86px);right:auto;}
+@media (max-width:700px){#hud-objective,#hud-weather{margin-left:0;max-width:46vw;}#hud-btns{top:auto;bottom:calc(var(--hud-safe-b) + 150px);}}
