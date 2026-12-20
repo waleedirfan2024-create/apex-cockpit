@@ -31,7 +31,7 @@ import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from
 // refreshSettings() used to overwrite it with a stale literal (fixed
 // v1.11.0). Bumped to 1.13.0 in Step 7 release (with package.json /
 // sw.js APP_VERSION / index.html; scripts/check-versions.mjs guards it).
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 // SY-006: escape save-derived strings before innerHTML (names are also
 // sanitised on load in js/save.js — defence in depth).
 const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10965,7 +10965,7 @@ function maybeShowWeatherTip(type) {
   // v1.13 Step 1: never stack the teaching card over the tutorial bubble
   // or at high speed — wait for a calm moment (not marked seen yet, so
   // the lesson is delayed, never lost).
-  if (tutorialStep >= 0 || G.kmh >= 120) {
+  if (tutorialStep >= 0 || G.kmh >= 60) { // v1.14.1: teaching card only at calm speed
     clearTimeout(weatherTipRetry);
     weatherTipRetry = setTimeout(() => maybeShowWeatherTip(type), 2000);
     return false;
@@ -10982,7 +10982,7 @@ function maybeShowWeatherTip(type) {
   if (close) close.textContent = t('wx.tipDismiss');
   el.classList.remove('hidden');
   if (weatherTipTimer) clearTimeout(weatherTipTimer);
-  weatherTipTimer = setTimeout(hideWeatherTip, 9000); // auto-dismiss
+  weatherTipTimer = setTimeout(hideWeatherTip, 6000); // auto-dismiss (v1.14.1 shorter)
   return true;
 }
 let _wxStormShown = false, _wxTodOwned = false, _wxChipKey = '', _wxAvalancheT = 0;
@@ -11690,10 +11690,18 @@ let captionTimer = 0;
 function showCaption(text) {
   if (!save.settings.subtitles) return;
   const el = $('sound-captions'); if (!el) return;
+  // v1.14.1: captions never duplicate or stack on a visible banner /
+  // toast / tutorial — one transient message on a phone screen.
+  if (G.state === 'playing') {
+    for (const id of ['hud-event', 'ach-toast', 'tutorial']) {
+      const o = $(id);
+      if (o && !o.classList.contains('hidden') && o.textContent.trim()) return;
+    }
+  }
   el.textContent = text; el.classList.remove('hidden');
   layoutNotificationStrip(); // v1.13: top-strip caption, stacked clear
   clearTimeout(captionTimer);
-  captionTimer = setTimeout(() => { el.classList.add('hidden'); layoutNotificationStrip(); }, 2200);
+  captionTimer = setTimeout(() => { el.classList.add('hidden'); layoutNotificationStrip(); }, 1600);
 }
 // ---- v1.13 Step 1: notification safe-zone strip -------------------------
 // ONE top-edge strip for everything that can appear while driving:
@@ -11704,44 +11712,34 @@ function showCaption(text) {
 // mission chips — vertically with a 6 px gap. Nothing centre-screen,
 // nothing over the road centre, one toast at a time (js/ui.js queue),
 // pointer-events none except SKIP / Got-it buttons.
-const NOTIF_STRIP_IDS = ['hud-event', 'ach-toast', 'popup-layer', 'sound-captions', 'tutorial', 'weather-tip'];
+const NOTIF_STRIP_IDS = ['hud-event', 'tutorial', 'weather-tip', 'ach-toast', 'popup-layer', 'sound-captions'];
 const NOTIF_OBSTACLE_IDS = ['hud-objective', 'hud-weather', 'hud-hill', 'hud-speed', 'hud-mission'];
 let _notifLayoutQueued = false;
+// v1.14.1 (owner device feedback: "too many notifications in front of
+// game"): the old arbiter STACKED every transient downward into the
+// road. Now ONE transient owns the small top-edge strip at a time, by
+// priority (hazard banner > tutorial > weather tip > toast > score
+// popup > caption); the rest are suppressed, never stacked. Toasts are
+// deferred by policy above so they do not expire unseen; popups and
+// captions are momentary and simply yield. In menus everything shows
+// as before. CSS (v1.14.1 layer) puts the strip in one compact slot.
 function layoutNotificationStrip() {
   if (_notifLayoutQueued) return;
   _notifLayoutQueued = true;
   requestAnimationFrame(() => {
     _notifLayoutQueued = false;
-    const placed = []; // {left,right,top,bottom} already-reserved rects
-    for (const id of NOTIF_OBSTACLE_IDS) {
-      const el = $(id);
-      if (!el || el.classList.contains('hidden')) continue;
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
-      if (parseFloat(getComputedStyle(el).opacity) < 0.05) continue; // faded objective
-      placed.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-    }
+    const driving = G.state === 'playing';
+    let claimed = false;
     for (const id of NOTIF_STRIP_IDS) {
       const el = $(id);
       if (!el) continue;
-      el.style.top = ''; // back to the CSS base lane, then measure
-      if (el.classList.contains('hidden')) continue;
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
-      let top = r.top;
-      // Stack below anything horizontally overlapping (repeat: pushing
-      // down can meet the next reserved rect).
-      for (let pass = 0; pass < 8; pass++) {
-        let moved = false;
-        for (const o of placed) {
-          const overlapX = r.left < o.right - 2 && o.left < r.right - 2;
-          const overlapY = top < o.bottom + 6 && o.top < top + r.height + 6;
-          if (overlapX && overlapY) { top = o.bottom + 6; moved = true; }
-        }
-        if (!moved) break;
+      el.style.top = ''; // CSS owns the slot; no downward stacking
+      const hasContent = !el.classList.contains('hidden') && el.textContent.trim().length > 0;
+      if (driving && hasContent && claimed) el.classList.add('notif-suppressed');
+      else {
+        el.classList.remove('notif-suppressed');
+        if (driving && hasContent) claimed = true;
       }
-      if (Math.abs(top - r.top) > 0.5) el.style.top = Math.round(top) + 'px';
-      placed.push({ left: r.left, right: r.right, top, bottom: top + r.height });
     }
   });
 }
@@ -11762,8 +11760,15 @@ function layoutNotificationStrip() {
 // toasts (deferrable) never read out at driving speed.
 setToastPolicy((text, item) => {
   if (G.state !== 'playing') return 'show';
-  if (item.deferrable && G.kmh >= 60) return 'defer';
-  if (G.kmh >= 120) return (item.deferrable || text.length > 70) ? 'defer' : 'short';
+  // v1.14.1: one transient at a time — a toast waits while a hazard
+  // banner or the tutorial owns the strip (its timer starts on show).
+  for (const id of ['hud-event', 'tutorial', 'weather-tip']) {
+    const o = $(id);
+    if (o && !o.classList.contains('hidden') && o.textContent.trim()) return 'defer';
+  }
+  if (item.deferrable && G.kmh >= 50) return 'defer';
+  if (G.kmh >= 100) return (item.deferrable || text.length > 42) ? 'defer' : 'short';
+  if (G.kmh >= 70 && text.length > 70) return 'defer';
   return 'show';
 });
 // Phase F: drift (handbrake = hold Shift, or the DRIFT touch button).
@@ -13139,7 +13144,7 @@ function startWorldEvent(type, opts = {}) {
   worldFreeLane = freeLane;
   const text = worldText(type);
   eventActive = { type, t: def ? def.durationS : 12, warnT: 0, effectStarted: true,
-    freeLane, banner: text.title + ' — ' + text.tip, bannerT: 3.2 };
+    freeLane, banner: text.title, bannerT: 2.4 }; // v1.14.1 title only, short life
   // WD-051: banner was already shown at warning; at start it fades
   // after ~3 s instead of covering the road top for the whole event.
   const banner = $('hud-event');
@@ -13290,7 +13295,7 @@ function warnWorldEvent(type) {
   const def = EVENT_DEFS[type];
   const text = worldText(type);
   eventActive = { type, t: def ? def.durationS : 12, warnT: 2.5, effectStarted: false,
-    freeLane: worldFreeLane, banner: text.title + ' — ' + text.tip };
+    freeLane: worldFreeLane, banner: text.title }; // v1.14.1 title only
   const banner = $('hud-event');
   const bannerShown = !!(banner && weatherDirector.phase !== 'warning');
   if (bannerShown) {
@@ -13330,7 +13335,7 @@ function updateWorldDirector(dt, dz) {
     // WD-044 silent re-warning: banner only, no sound/vibrate repeat.
     const text = worldText(worldDirector.type);
     eventActive = { type: worldDirector.type, t: 0, warnT: 2.5, effectStarted: false,
-      freeLane: worldFreeLane, banner: text.title + ' — ' + text.tip, bannerT: 3.2 };
+      freeLane: worldFreeLane, banner: text.title, bannerT: 2.4 }; // v1.14.1 title only, short life
     const b = $('hud-event');
     if (b && weatherDirector.phase !== 'warning') { b.textContent = eventActive.banner; b.classList.remove('hidden'); }
   }
@@ -18132,8 +18137,7 @@ function update(dt) {
     // under way (css/main.css .hud-objective-faded, phone landscape
     // only — desktop keeps it). Mission/time-trial/checkpoint objectives
     // carry live targets, so they stay as the compact strip.
-    const objFade = !['mission', 'timetrial', 'checkpoint'].includes(G.mode) &&
-      (G.runTime > 7 || G.distance > 250);
+    const objFade = (G.runTime > 6 || G.distance > 220); // v1.14.1: all modes; mission/timer chips stay
     if (hudCache.objFade !== objFade) {
       hudCache.objFade = objFade;
       objEl.classList.toggle('hud-objective-faded', objFade);
