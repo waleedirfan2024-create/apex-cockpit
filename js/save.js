@@ -170,8 +170,13 @@ export const DEFAULT_SETTINGS = {
 // 75% resolution with shadows/bloom off and light particles, so an
 // entry Android (e.g. itel A60s) drives smoothly first and can raise
 // the preset manually afterwards. Desktops/touch laptops keep the
-// saved/default preset. Either way gfxProfileVersion is stamped 1, so
-// this runs exactly once and never overwrites a manual choice.
+// saved/default preset. Either way gfxProfileVersion is stamped, so
+// this runs once per profile version and never overwrites a manual
+// choice. v1.14.2 stamps profile 2: existing AUTO saves on an entry
+// phone are re-affirmed onto the smooth Low profile (the old stamp
+// meant the lag fix would never reach the players who need it), while
+// a manually picked named preset — and manual resolution/particle
+// changes made after AUTO — are preserved exactly.
 export function isEntryMobileDevice(device = {}) {
   if (!device || typeof device !== 'object') return false;
   const coarse = !!device.coarsePointer;
@@ -193,8 +198,8 @@ export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
   const st = saveObj.settings;
   const version = (typeof st.gfxProfileVersion === 'number' && isFinite(st.gfxProfileVersion))
     ? Math.floor(st.gfxProfileVersion) : 0;
-  if (version >= 1) return { applied: false, reason: 'already-set' };
-  st.gfxProfileVersion = 1;
+  if (version >= 2) return { applied: false, reason: 'already-set' };
+  st.gfxProfileVersion = 2; // v1.14.2 smooth-profile migration (see header)
   if (!isEntryMobileDevice(device)) {
     // v1.13 Step 3: an untouched desktop default is AUTO too (main.js
     // re-detects the level at boot); a manual choice is never touched.
@@ -205,15 +210,36 @@ export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
   // defaults was chosen deliberately — never silently overwrite it.
   const untouched = !st.gfxExplicit && st.graphics === 'high' && st.resScale === 1
     && st.shadows !== false && st.bloomOn !== false && st.particles === 'high';
-  if (!untouched) return { applied: false, reason: 'manual-preserved' };
-  st.graphicsAuto = true; // v1.13 Step 3: untouched defaults = AUTO (visible in Settings)
-  st.graphics = 'low';
-  st.resScale = 0.85; // v1.12: Low direct-render funds a sharper start (was 0.75)
-  st.shadows = false;
-  st.bloomOn = false;
-  st.particles = 'low';
-  st.adaptive = true;
-  return { applied: true, reason: 'mobile-default' };
+  if (untouched) {
+    st.graphicsAuto = true; // v1.13 Step 3: untouched defaults = AUTO (visible in Settings)
+    st.graphics = 'low';
+    st.resScale = 0.85; // v1.12: Low direct-render funds a sharper start (was 0.75)
+    st.shadows = false;
+    st.bloomOn = false;
+    st.particles = 'low';
+    st.adaptive = true;
+    return { applied: true, reason: 'mobile-default' };
+  }
+  // v1.14.2: an existing AUTO save is not a manual preset choice — the
+  // player asked the game to pick, and on an entry phone the pick is
+  // the smooth Low profile. Re-affirm it so the lag fix reaches saves
+  // stamped by profile 1. Fields a player can change after choosing
+  // AUTO (resolution other than the old 100%/85% defaults, particles,
+  // adaptive, shadows/bloom toggles) are left exactly as they are;
+  // only a non-Low detected level (e.g. a save moved from a bigger
+  // device) is brought down to Low with its profile fields.
+  if (st.graphicsAuto) {
+    if (st.graphics !== 'low') {
+      st.graphics = 'low';
+      if (st.resScale === 1) st.resScale = 0.85;
+      st.shadows = false;
+      st.bloomOn = false;
+      if (st.particles === 'high') st.particles = 'low';
+      st.adaptive = true;
+    }
+    return { applied: true, reason: 'mobile-auto-smooth' };
+  }
+  return { applied: false, reason: 'manual-preserved' };
 }
 export function defaultStats() {
   return { totalDistance: 0, totalCoinsEarned: 0, totalNearMisses: 0, topSpeed: 0,
