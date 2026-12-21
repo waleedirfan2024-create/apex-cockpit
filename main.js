@@ -31,7 +31,7 @@ import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from
 // refreshSettings() used to overwrite it with a stale literal (fixed
 // v1.11.0). Bumped to 1.13.0 in Step 7 release (with package.json /
 // sw.js APP_VERSION / index.html; scripts/check-versions.mjs guards it).
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.14.2';
 // SY-006: escape save-derived strings before innerHTML (names are also
 // sanitised on load in js/save.js — defence in depth).
 const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,7 +105,12 @@ function anisotropyCap() {
   // v1.13 Step 2 (A-10): 4x on chosen Low — 8x on the 2048 facade atlas +
   // road is measurable fill cost on Mali-class tile GPUs; 4x keeps the
   // glancing-angle sharpness Waleed needs (no blur regression at 85%).
-  return save.settings.graphics === 'low' ? 4 : 8;
+  // v1.14.2 lag fix: Medium on a phone-class device is also 4x (the
+  // road/facade glancing surfaces are the fill-heavy ones); desktop
+  // High/Ultra keep 8x.
+  if (save.settings.graphics === 'low') return 4;
+  if (DEVICE.mobileCap && save.settings.graphics === 'medium') return 4;
+  return 8;
 }
 let difficultyPatchAdd = 0; // v1.9.0 stage patch-chance bonus (synced per frame; declared early: segment populate runs before the world section)
 let missionOffroad = false; // v1.13 Step 5: GP-094 offroad-mission patch boost, early-declared like difficultyPatchAdd — populate* runs at boot (before G exists) when ?map=forest/snow/desert, and reading G there was a TDZ crash that hung the loading screen
@@ -222,7 +227,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
     }
   } catch (e) { /* storage unavailable: leave the recovery screen up */ }
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, save.settings.graphics === 'low' ? 1.4 : save.settings.graphics === 'medium' ? 1.5 : save.settings.graphics === 'ultra' ? 2 : 1.75) * (save.settings.resScale || 1)); // v1.9.0 preset cap from frame one
+renderer.setPixelRatio(Math.min(devicePixelRatio, save.settings.graphics === 'low' ? 1.15 : save.settings.graphics === 'medium' ? 1.35 : save.settings.graphics === 'ultra' ? 2 : 1.75) * (save.settings.resScale || 1)); // v1.9.0 preset cap from frame one; v1.14.2 Low/Medium caps lowered (lag fix)
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2406,8 +2411,17 @@ function sphAt(r, x, y, z, hex, sx = 1, sy = 1, sz = 1) { const g = new THREE.Sp
 // Quality-scaled scatter: Low thins small ground cover (grass/ferns/rocks)
 // and foliage detail; trees/landmarks keep their count so each map keeps
 // its identity on every preset. Read at populate/recycle time.
-function vegDetail() { const q = save.settings.graphics; return q === 'low' ? 0 : q === 'medium' ? 1 : q === 'ultra' ? 3 : 2; } // v1.12 RT-056 Ultra denser than High
-function scatterCount(n) { return Math.max(1, Math.round(n * [0.7, 0.85, 1, 1.15][vegDetail()])); } // v1.12 VS-102 Low keeps undergrowth identity
+function vegDetail() {
+  // v1.14.2: EFFECTIVE quality, not just the chosen preset — before, a
+  // Medium player whose adaptive quality dropped to Low kept populating
+  // Medium-density scatter forever, so the drop never fully landed.
+  // Boot-order guard: segments populate before adaptiveDrop exists.
+  let q = save.settings.graphics;
+  try { q = effectiveQuality(); } catch (e) { /* boot: chosen preset */ }
+  return q === 'low' ? 0 : q === 'medium' ? 1 : q === 'ultra' ? 3 : 2;
+} // v1.12 RT-056 Ultra denser than High
+function isLowQuality() { return vegDetail() === 0; } // v1.14.2 populate-time Low check (boot-safe)
+function scatterCount(n) { return Math.max(1, Math.round(n * [0.55, 0.85, 1, 1.15][vegDetail()])); } // v1.12 VS-102 Low keeps undergrowth identity; v1.14.2 Low 0.7 -> 0.55 (recycle spike + tris)
 // ---------- v1.13 Step 5: alpha-cut leaf cards + wind sway ----------
 // Procedural card atlas (zero download/licence/precache weight — a CC0
 // GLB tree set was rejected: licence/size/tri budget could not beat
@@ -4748,7 +4762,7 @@ function drawCluster(force = false) {
     st.nitroActive ? 'A' : st.nitroReady ? 'R' : '-',
     Math.round(st.nitroCharge / 10), hc ? 'HC' : ''].join('|');
   const now = performance.now();
-  if (!force && (key === clusterLastKey || now - clusterLastDrawAt < 33)) return;
+  if (!force && (key === clusterLastKey || now - clusterLastDrawAt < (isLowQuality() ? 50 : 33))) return; // v1.14.2 Low cluster redraw 20 Hz (canvas texture upload)
   clusterLastKey = key; clusterLastDrawAt = now;
   const g = clusterCtx, W = 512, H = 256;
   g.clearRect(0, 0, W, H);
@@ -4931,7 +4945,8 @@ function renderMirror() {
   // hides the group there, and QUALITY_PROFILE.mirror is now the single
   // source for the refresh interval (0 = off, Medium every 3rd frame,
   // High/Ultra every 2nd; 384x192 RT). The texture holds between refreshes.
-  const interval = qualityProfile(effectiveQuality()).mirror;
+  let interval = qualityProfile(effectiveQuality()).mirror;
+  if (interval === 3 && DEVICE.mobileCap) interval = 4; // v1.14.2 Medium phone mirror 15 Hz at 60 fps (was 20)
   if (!interval) return;
   if (!mirrorForce && ++mirrorFrame % interval !== 0) return;
   mirrorForce = false;
@@ -6199,6 +6214,12 @@ function setPatch(seg, kind, width, length, cx = 0, cz = 0) {
 // follow the bend for free. Adjacent segments share edge heights
 // because both sample the same height function at the shared s.
 function bendSegment(seg) {
+  // v1.14.2 recycle-spike cut: flat + straight maps (City) re-bent the
+  // same flat geometry and recomputed normals on EVERY recycle. Bend
+  // once, remember it, skip while flat; a hill map clears the flag.
+  const flat = currentMap.terrain.amp === 0 && !(CURVE_AMP[currentMap.id] > 0);
+  if (flat && seg.userData._bentFlat) return;
+  seg.userData._bentFlat = flat;
   const segZ = seg.position.z;
   const bend = (mesh, yOff, zScale = 1, zOff = 0) => {
     const pos = mesh.geometry.attributes.position;
@@ -6408,7 +6429,9 @@ function makeRockArch() {
 
 function populateCity(seg) {
   setCityVisible(seg, true);
-  displaceTerrain(seg.userData.terrain, seg.position.z, 0);
+  // v1.14.2: city terrain mesh is hidden (populateSegment) — displacing
+  // its 533 vertices + normals + tint on every recycle was pure spike.
+  // Switching to a hill map re-displaces in that map's populate*.
   setPatch(seg, null);
   seg.userData.surface = 'asphalt';
   // Buildings: varied heights (2–6 floors), lot depths, frontages and
@@ -6511,11 +6534,14 @@ function populateCity(seg) {
       const glassTop = H * 92 / (96 * u.floors + 122); // shopfront glass top in world units
       const awnY = Math.max(2.42, glassTop + 0.24); // below the sign band, above the glass
       // v1.12 VS-037 striped awning: alternating accent/cream segments
-      for (let ai = 0; ai < 6; ai++) {
-        const az = cz - D * 0.47 + (ai + 0.5) * (D * 0.94 / 6);
+      // v1.14.2 Low: 3 wider stripes instead of 6 (half the trim boxes
+      // built per recycle; stripe read is identical at phone size).
+      const awnSegs = isLowQuality() ? 3 : 6;
+      for (let ai = 0; ai < awnSegs; ai++) {
+        const az = cz - D * 0.47 + (ai + 0.5) * (D * 0.94 / awnSegs);
         const tint = ai % 2 ? [0.93, 0.88, 0.78] : hexTint(P.acc, 1.05);
-        trimBox(1.15, 0.09, D * 0.94 / 6, fx - side * 0.52, awnY, az, 4, tint, side * 0.38);
-        trimBox(0.07, 0.34, D * 0.94 / 6, fx - side * 1.06, awnY - 0.36, az, 4, ai % 2 ? [0.85, 0.8, 0.7] : hexTint(P.acc, 0.88));
+        trimBox(1.15, 0.09, D * 0.94 / awnSegs, fx - side * 0.52, awnY, az, 4, tint, side * 0.38);
+        trimBox(0.07, 0.34, D * 0.94 / awnSegs, fx - side * 1.06, awnY - 0.36, az, 4, ai % 2 ? [0.85, 0.8, 0.7] : hexTint(P.acc, 0.88));
       }
       // v1.11 Phase 3 facade depth in the same merged mesh: floor
       // ledges, bay fins, real balcony slabs + rails, entrance canopy.
@@ -6523,14 +6549,17 @@ function populateCity(seg) {
         const ly = 3.55 + f * 3.0;
         if (ly < H - 0.5) trimBox(0.24, 0.15, D * 0.98, fx - side * 0.07, ly, cz, 1, hexTint(P.trim, 1.02));
       }
-      if (u.variant !== 1) for (const off of [-D / 4, D / 4])
+      if (u.variant !== 1 && !isLowQuality()) for (const off of [-D / 4, D / 4]) // v1.14.2 Low skips bay fins (sub-pixel trim, recycle cost)
         trimBox(0.2, Math.max(1, H - 3.9), 0.26, fx - side * 0.06, (H + 3.7) / 2, cz + off, 1, hexTint(P.trim, 0.94));
       if (u.floors >= 3) for (let f = 1; f < u.floors - 1; f++) {
         if (Math.random() < 0.55) continue;
         const by = 3.55 + f * 3.0 - 1.15, bz = cz + pick([-D * 0.28, 0, D * 0.28]);
         trimBox(0.9, 0.13, 2.3, fx - side * 0.48, by, bz, 1, hexTint(P.trim, 0.9));
-        // v1.12 VS-038 rail bars + top rail instead of a solid panel
-        for (let ri = 0; ri < 7; ri++) trimBox(0.04, 0.58, 0.04, fx - side * 0.9, by + 0.35, bz - 1.05 + ri * 0.35, 2, [0.16, 0.17, 0.2]);
+        // v1.12 VS-038 rail bars + top rail instead of a solid panel.
+        // v1.14.2 Low: one solid rail panel instead of 7 bars (bars are
+        // invisible at phone size; 7 fewer boxes per balcony per recycle).
+        if (isLowQuality()) trimBox(0.04, 0.58, 2.3, fx - side * 0.9, by + 0.35, bz, 2, [0.16, 0.17, 0.2]);
+        else for (let ri = 0; ri < 7; ri++) trimBox(0.04, 0.58, 0.04, fx - side * 0.9, by + 0.35, bz - 1.05 + ri * 0.35, 2, [0.16, 0.17, 0.2]);
         trimBox(0.06, 0.06, 2.3, fx - side * 0.9, by + 0.64, bz, 2, [0.2, 0.21, 0.25]);
         trimBox(0.9, 0.07, 0.06, fx - side * 0.48, by + 0.62, bz - 1.12, 2, [0.16, 0.17, 0.2]);
         trimBox(0.9, 0.07, 0.06, fx - side * 0.48, by + 0.62, bz + 1.12, 2, [0.16, 0.17, 0.2]);
@@ -6981,7 +7010,7 @@ function populateSnow(seg) {
   // Snow-covered pines, four forms, never the same variant twice in a row.
   let lastV = -1;
   for (const s of [-1, 1]) {
-    const n = 4 + ((Math.random() * 3) | 0); // Redesign Phase E: was 3–5, now 4–6 per side
+    const n = (isLowQuality() ? 3 : 4) + ((Math.random() * 3) | 0); // Redesign Phase E 4–6/side; v1.14.2 Low 3–5 (identity kept, tris/recycle down)
     for (let i = 0; i < n; i++) {
       let v = (Math.random() * 4) | 0;
       if (v === lastV) v = (v + 1) % 4;
@@ -7053,12 +7082,12 @@ function populateForest(seg) {
     // v1.12 VS-087: a near-road tree WALL both sides every segment
     // (merged clutter, no extra calls) so the trail reads enclosed
     // woodland, not open meadow; far scatter keeps depth behind it.
-    for (let i = 0; i < (sparse ? 2 : 4); i++) {
+    for (let i = 0; i < (sparse ? 2 : isLowQuality() ? 3 : 4); i++) { // v1.14.2 Low wall 3/side (still enclosed woodland)
       const wz = -18 + i * 11 + rnd(-3, 3);
       const tree = Math.random() < 0.55 ? makePine((Math.random() * 4) | 0, false) : makeBroadleaf((Math.random() * 3) | 0);
       scatterOnTerrain(seg, clutter, tree, s * rnd(8.6, 12.5), wz, amp);
     }
-    const nP = sparse ? 1 : 4 + ((Math.random() * 2) | 0);
+    const nP = sparse ? 1 : (isLowQuality() ? 3 : 4) + ((Math.random() * 2) | 0); // v1.14.2 Low far pines 3–4
     for (let i = 0; i < nP; i++) {
       let v = (Math.random() * 4) | 0;
       let key = 'p' + v;
@@ -7066,7 +7095,7 @@ function populateForest(seg) {
       lastKey = key;
       scatterOnTerrain(seg, clutter, makePine(v, false), s * rnd(13, 44), rnd(-19, 19), amp);
     }
-    const nB = sparse ? 1 : 3 + ((Math.random() * 2) | 0);
+    const nB = sparse ? 1 : (isLowQuality() ? 2 : 3) + ((Math.random() * 2) | 0); // v1.14.2 Low far broadleaf 2–3
     for (let i = 0; i < nB; i++) {
       let v = (Math.random() * 3) | 0;
       let key = 'b' + v;
@@ -7284,7 +7313,13 @@ function updateSegmentVisibility(force = false) {
   // in/out at only 58-76% fog on Desert/Forest, exactly Waleed's
   // downhill "piece of road shows, then suddenly disappears".
   // Flat City keeps the old limit (no sight-line, saves ~40 calls).
-  const limit = -(scene.fog.far + (currentMap.terrain.amp > 0 ? SEG_LEN * 1.5 : SEG_LEN)); // v1.12 VS-024 city +20 m
+  // v1.14.2 lag fix: on Low the hill margin is +40 m (was +60) and the
+  // detail/far LOD limits pull in (0.80 -> 0.72, 0.94 -> 0.88 of the fog
+  // span). A segment centre at the limit still has its nearest edge
+  // beyond 100% fog, so nothing readable pops; far detail was already
+  // sub-pixel. Medium+ limits are exactly as before.
+  const lowQ = isLowQuality();
+  const limit = -(scene.fog.far + (currentMap.terrain.amp > 0 ? SEG_LEN * (lowQ ? 1 : 1.5) : SEG_LEN)); // v1.12 VS-024 city +20 m
   // v1.11 pop-free far LOD (replaces the disabled v1.8 whole-clutter
   // hide that popped at 58-76% fog downhill, v1.9.1): only the small-
   // detail tail of each merged clutter mesh drops, beyond ~72% of the
@@ -7295,8 +7330,9 @@ function updateSegmentVisibility(force = false) {
   // beyond ~88% fog. Weather fog only shrinks fog.far, which pulls
   // both limits inside the fog, never outside it.
   const fogSpan = Math.max(1, scene.fog.far - scene.fog.near);
-  const detailLimit = -(scene.fog.near + fogSpan * 0.8 + SEG_LEN / 2); // v1.12 VS-022
-  const farLimit = -(scene.fog.near + fogSpan * 0.94 + SEG_LEN / 2); // v1.12 VS-023
+  const detailLimit = -(scene.fog.near + fogSpan * (lowQ ? 0.72 : 0.8) + SEG_LEN / 2); // v1.12 VS-022; v1.14.2 Low earlier
+  const farLimit = -(scene.fog.near + fogSpan * (lowQ ? 0.88 : 0.94) + SEG_LEN / 2); // v1.12 VS-023; v1.14.2 Low earlier
+  const parkedLimit = -(scene.fog.near + fogSpan * (lowQ ? 0.6 : 0.8) + SEG_LEN / 2); // v1.14.2 parked-car merged meshes (several calls/segment) cull sooner on Low
   for (const seg of segments) {
     const v = seg.position.z > limit;
     if (seg.visible !== v) seg.visible = v;
@@ -7327,13 +7363,13 @@ function updateSegmentVisibility(force = false) {
       else if (currentMap.id === 'city' && !m.userData.farDetail) m.visible = detail; // v1.12 SY-075 far city scenery cull
     }
     if (seg.userData.parkedVisual && currentMap.id === 'city')
-      seg.userData.parkedVisual.visible = detail; // v1.12 SY-075
+      seg.userData.parkedVisual.visible = seg.position.z > parkedLimit; // v1.12 SY-075; v1.14.2 Low parkedLimit
     // v1.13 Step 2: street-name blade text is unreadable beyond the
     // detail limit — cull its draw call there (city Low -3..-4 calls).
     if (seg.userData.lampBlade) seg.userData.lampBlade.visible = currentMap.id === 'city' && detail;
     if (seg.userData.bladeGlow && currentMap.id === 'city') {
       seg.userData.bladeGlow.visible = !!seg.userData.blade.userData.shown &&
-        seg.position.z > -120 && seg.position.z < 40; // SY-075 halo is sub-pixel beyond 120 m in fog
+        seg.position.z > (lowQ ? -90 : -120) && seg.position.z < 40; // SY-075 halo sub-pixel in fog; v1.14.2 Low 90 m
     }
   }
 }
@@ -10173,9 +10209,21 @@ const padPrev = { buttons: [], t: 0 };
 let padCapturing = null, padConnected = false;
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'LS', 'RS', 'D-UP', 'D-DOWN', 'D-LEFT', 'D-RIGHT'];
 function padLabel(i) { return `BUTTON ${i}${PAD_NAMES[i] ? ` (${PAD_NAMES[i]})` : ''}`; }
+let _padProbeAt = 0; // v1.14.2: no-pad probe throttle (see pollGamepad)
 function pollGamepad() {
+  // v1.14.2 lag fix: this ran navigator.getGamepads() + a spread/find
+  // allocation on EVERY rendered frame even with no gamepad (the entry
+  // phone case). Connected pads still poll every frame (driving input);
+  // with none connected, probe at ~4 Hz — a pad plugged in mid-drive is
+  // picked up within 250 ms, imperceptible.
+  if (!padConnected) {
+    const nowMs = performance.now();
+    if (nowMs - _padProbeAt < 250) return;
+    _padProbeAt = nowMs;
+  }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  const p = pads && [...pads].find(x => x && x.connected);
+  let p = null;
+  if (pads) for (let i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) { p = pads[i]; break; }
   const connected = !!p;
   if (connected !== padConnected) {
     padConnected = connected;
@@ -10774,8 +10822,16 @@ function crashSound() {
   src.connect(f); f.connect(g); g.connect(sfxBus); src.start();
   blip(150, 42, 0.5, 'sine', 0.26); // v1.9.1: was 0.4
 }
+let _audioAcc = 0; // v1.14.2 audio update throttle accumulator
 function updateAudio(dt = 1 / 60) {
   if (!AC) return;
+  // v1.14.2 lag fix: ~15 setTargetAtTime automation writes per frame
+  // became a 30 Hz update. Every parameter is already smoothed
+  // (0.06-0.6 s time constants), so the mix is audibly identical and
+  // the main thread + audio graph do half the work at 60 fps.
+  _audioAcc += dt;
+  if (_audioAcc < 1 / 30) return;
+  dt = _audioAcc; _audioAcc = 0; // timers below see the full elapsed time
   const driving = G.state === 'playing';
   // Phase F: per-car engine character (wave + filter base from the car's
   // real profile, not just the pitch multiplier).
@@ -13895,8 +13951,16 @@ const QUALITY_PROFILE = {
   // paid for by thinner particles, no fill light and no grade pass.
   // Entry-phone default (85% resScale) starts at 1.19x CSS px instead
   // of 0.9375x, and DRS can no longer crush it to ~0.66x (see dynSample).
-  low:    { dprCap: 1.4,  shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 0, fogFarCap: 360 }, // v1.13 mirror: 0 = off on Low (brief), else refresh interval
-  medium: { dprCap: 1.5,  shadowSize: 1024, shadowExtent: 50, bloom: 0.2,  particles: 0.7,  mirror: 3, fogFarCap: Infinity },
+  // v1.14.2 lag fix (owner phone verdict: view OK, lag ruins it): that
+  // 1.19x + canvas MSAA was still too much fill for an entry Mali GPU,
+  // and ~10 visible segments of city meshes kept draw calls >200.
+  // Low cap 1.4 -> 1.15 (entry default renders ~0.98x CSS px — still
+  // ~1:1 sharp, ~32% fewer pixels) and fog/draw cap 360 -> 320 m
+  // (culls about one whole segment; horizon still closes in fog).
+  // Medium cap 1.5 -> 1.35 (composer+bloom+shadow fill); High/Ultra
+  // are untouched so the realistic look on stronger devices is intact.
+  low:    { dprCap: 1.15, shadowSize: 0,    shadowExtent: 0,  bloom: 0,    particles: 0.22, mirror: 0, fogFarCap: 320 }, // v1.13 mirror: 0 = off on Low (brief), else refresh interval
+  medium: { dprCap: 1.35, shadowSize: 1024, shadowExtent: 50, bloom: 0.2,  particles: 0.7,  mirror: 3, fogFarCap: Infinity },
   high:   { dprCap: 1.75, shadowSize: 2048, shadowExtent: 60, bloom: 0.28, particles: 1,    mirror: 2, fogFarCap: Infinity },
   // v1.13 Step 4: Ultra is a real step up, not High+ — 4096 shadows on
   // desktop-class devices (applyGraphics; mobile-cap devices stay 2048),
@@ -13940,10 +14004,10 @@ function dynSample(rawDt) {
   }
   const now = performance.now();
   if (!dynStartAt) dynStartAt = now;
-  if (now - dynStartAt < 1500 || !(rawDt > 0)) return; // v1.13 Step 2: shorter warm-up (was 3000)
+  if (now - dynStartAt < 800 || !(rawDt > 0)) return; // v1.13 Step 2 shorter warm-up; v1.14.2 1500 -> 800 ms (relief must land in the first seconds)
   dynSumMs += Math.min(rawDt, 0.25) * 1000;
   dynWindowMs += Math.min(rawDt, 1) * 1000;
-  if (++dynFrames < 30 && dynWindowMs < 1000) return; // v1.13 Step 2: faster window
+  if (++dynFrames < 20 && dynWindowMs < 700) return; // v1.13 Step 2 faster window; v1.14.2 30f/1s -> 20f/0.7s
   dynAvgMs = dynSumMs / dynFrames;
   dynSumMs = 0; dynFrames = 0; dynWindowMs = 0;
   if (now < dynCooldownUntil) return;
@@ -13957,22 +14021,28 @@ function dynSample(rawDt) {
   // SY-018: a 30 fps cap makes every frame ~33 ms by design — thresholds
   // must sit above the cap interval or DRS punishes the battery choice.
   const capMs = save.settings.fpsCap === '30' ? 1000 / 30 : save.settings.fpsCap === '60' ? 1000 / 60 : 0;
-  const dynDownMs = Math.max(lowQ ? 34 : 22, capMs * 1.25);
-  const dynUpMs = lowQ ? 24 : 13;
-  const dynFloor = lowQ ? 0.85 : 0.7;
+  // v1.14.2: Low starts shedding at 30 ms (was 34 — a phone at ~30 fps
+  // got no relief at all) and may fall to 0.75x of the user's scale
+  // (was 0.85) when truly struggling; recovery still needs <22 ms.
+  const dynDownMs = Math.max(lowQ ? 30 : 22, capMs * 1.25);
+  const dynUpMs = lowQ ? 22 : 13;
+  const dynFloor = lowQ ? 0.75 : 0.7;
   if (dynScale < dynFloor) { // quality dropped to Low mid-drive
-    dynScale = dynFloor; dynCooldownUntil = now + 2500; applyGraphics(); return;
+    dynScale = dynFloor; dynCooldownUntil = now + 1200; applyGraphics(); return;
   }
   // v1.12 VS-009: small steps + cooldown + 6 good windows — resolution
   // changes are near-invisible instead of a visible blur/sharpen pump.
   // v1.13 Step 2: relief is faster (2.5 s down-cooldown, 5% step only
   // when severely slow >1.6x threshold) so full Low relief lands in
   // ~7 s instead of ~24 s; recovery UP is unchanged (anti-pumping).
+  // v1.14.2: full Low relief (1 -> 0.75) now lands in ~3 s of sustained
+  // slow frames (10% severe step, 1.2 s cooldown) — the owner verdict
+  // was lag from the start, not after a minute of driving.
   if (now < adaptiveWarmUntil) return; // SY-082 preset just changed: let it settle before DRS also reacts
   if (dynAvgMs > dynDownMs && dynScale > dynFloor) {
-    const step = dynAvgMs > dynDownMs * 1.6 ? 0.05 : 0.025;
+    const step = dynAvgMs > dynDownMs * 1.6 ? 0.1 : 0.05;
     dynScale = Math.max(dynFloor, Math.round((dynScale - step) * 1000) / 1000);
-    dynGoodWindows = 0; dynCooldownUntil = now + 2500;
+    dynGoodWindows = 0; dynCooldownUntil = now + 1200;
     applyGraphics();
   } else if (dynAvgMs < dynUpMs && dynScale < 1) {
     if (++dynGoodWindows >= 6) { // sustained headroom only
@@ -14075,9 +14145,10 @@ let emergencyPerf = false, slowMsAcc = 0, slowNoteShown = false, slowNoteDismiss
 function safetyNetSample(rawDt) {
   if (G.state !== 'playing' || !(rawDt > 0)) { slowMsAcc = 0; return; }
   const capMs = save.settings.fpsCap === '30' ? 1000 / 30 : 0;
-  if (rawDt * 1000 > Math.max(40, capMs * 1.3)) slowMsAcc += Math.min(rawDt, 0.25) * 1000;
+  // v1.14.2: 40 ms/3 s -> 36 ms/2.5 s — emergency particle cut lands sooner.
+  if (rawDt * 1000 > Math.max(36, capMs * 1.3)) slowMsAcc += Math.min(rawDt, 0.25) * 1000;
   else slowMsAcc = Math.max(0, slowMsAcc - rawDt * 500); // decay twice as fast
-  if (slowMsAcc < 3000 || slowNoteShown || slowNoteDismissed) return;
+  if (slowMsAcc < 2500 || slowNoteShown || slowNoteDismissed) return;
   slowNoteShown = true;
   if (!emergencyPerf) { emergencyPerf = true; applyAmbientVisibility(); }
   showSlowNote();
@@ -14105,7 +14176,7 @@ function adaptiveSample(rawDt) {
   if (!adaptiveStartAt) adaptiveStartAt = now;
   // SY-083 + v1.13 Step 2: shorter first window — a returning player on
   // too-high quality gets relief in ~1.2 s + one window, not ~8-11 s.
-  if (now - adaptiveStartAt < 1200 || now < adaptiveWarmUntil) return; // boot + post-change warm-up
+  if (now - adaptiveStartAt < 700 || now < adaptiveWarmUntil) return; // boot + post-change warm-up (v1.14.2: 1200 -> 700 ms)
   if (!(rawDt > 0)) return;
   // Phase F fix (attempt 1): a >250 ms frame used to be SKIPPED as a
   // "hitch" — but on a truly slow device every frame is >250 ms, so the
@@ -14117,21 +14188,24 @@ function adaptiveSample(rawDt) {
   adaptiveWindowMs += Math.min(rawDt, 1) * 1000;
   // Evaluate after 90 frames OR 5 s of frames, whichever comes first —
   // a pure frame-count window would take 90 s to fire at 1 fps.
-  if (++adaptiveFrames < 45 && adaptiveWindowMs < 2000) return; // v1.13 Step 2: faster window
+  if (++adaptiveFrames < 30 && adaptiveWindowMs < 1200) return; // v1.13 Step 2 faster window; v1.14.2 45f/2s -> 30f/1.2s
   adaptiveAvgMs = adaptiveSumMs / adaptiveFrames;
   adaptiveSumMs = 0; adaptiveFrames = 0; adaptiveWindowMs = 0;
   // SY-018: 30 fps cap frames are ~33 ms by design, not slowness.
   const capMs = save.settings.fpsCap === '30' ? 1000 / 30 : save.settings.fpsCap === '60' ? 1000 / 60 : 0;
-  if (adaptiveAvgMs > Math.max(30, capMs * 1.25) && adaptiveDrop < QUALITY_LEVELS.length - 1) {
+  if (adaptiveAvgMs > Math.max(28, capMs * 1.25) && adaptiveDrop < QUALITY_LEVELS.length - 1) {
     // v1.12: two consecutive bad windows before a preset drop (one hitch
     // or event spawn spike must not flip the whole preset + programs).
     // v1.13 Step 2: a SEVERE window (>50 ms avg, <20 fps) drops after
     // one window — that is not a hitch, it is a slideshow.
-    if (adaptiveAvgMs > 50 || ++adaptiveBadWindows >= 2) {
+    // v1.14.2: threshold 30 -> 28 ms, severe 50 -> 45 ms, settle
+    // 2 s -> 1.2 s, so Medium reaches Low in ~2-3 s on a struggling
+    // phone instead of ~6 s. Recovery-up is unchanged (anti-pumping).
+    if (adaptiveAvgMs > 45 || ++adaptiveBadWindows >= 2) {
       adaptiveBadWindows = 0;
       adaptiveDrop++;
       adaptiveGoodFrames = 0;
-      adaptiveWarmUntil = now + 2000;
+      adaptiveWarmUntil = now + 1200;
       applyGraphics(); // re-applies at the new effective level
     }
   } else if (adaptiveAvgMs < 15 && adaptiveDrop > 0) {
@@ -14140,7 +14214,7 @@ function adaptiveSample(rawDt) {
     if (adaptiveGoodFrames >= 600) {
       adaptiveDrop--;
       adaptiveGoodFrames = 0;
-      adaptiveWarmUntil = now + 2000;
+      adaptiveWarmUntil = now + 2000; // recovery settle stays long (anti-pumping)
       applyGraphics();
     }
   } else { adaptiveGoodFrames = 0; adaptiveBadWindows = 0; }
@@ -14154,7 +14228,7 @@ function applyGraphics() {
   }
   if (!save.settings.adaptive) { adaptiveDrop = 0; dynScale = 1; }
   const q = effectiveQuality();
-  if (q === 'low' && dynScale < 0.85) dynScale = 0.85; // v1.9.2 DRS floor
+  if (q === 'low' && dynScale < 0.75) dynScale = 0.75; // v1.14.2 DRS floor (was 0.85)
   // Phase D: resolution scale multiplies the preset's pixel ratio (a real
   // render-resolution change, not a CSS scale — renderer + composer both).
   // Task F: DRS multiplies the user's scale (never replaces it); the
@@ -14191,7 +14265,7 @@ function applyGraphics() {
   // preset (Low still forces both off — the preset is the perf floor;
   // v1.8 softens that cliff below instead of re-adding the shadow pass).
   const shadows = q !== 'low' && save.settings.shadows !== false;
-  const size = q === 'ultra' && !DEVICE.mobileCap ? 4096 : (prof.shadowSize || 2048); // v1.13 Step 4: brief Ultra 4096, desktop-class only (mobile cap keeps 2048)
+  const size = q === 'ultra' && !DEVICE.mobileCap ? 4096 : (q === 'medium' && DEVICE.mobileCap ? 768 : (prof.shadowSize || 2048)); // v1.13 Step 4 Ultra 4096 desktop only; v1.14.2 Medium phone shadow 1024 -> 768 (shadow pass fill)
   const extent = prof.shadowExtent || 60; // ultra widens to ±75 m
   if (sun.shadow.camera.right !== extent) {
     sun.shadow.camera.left = -extent; sun.shadow.camera.right = extent;
@@ -17486,6 +17560,11 @@ function update(dt) {
     // Convoy is already at the pool-safe ceiling).
     if (currentDifficulty && currentDifficulty.stage >= 4
         && (G.mode === 'endless' || G.mode === 'daily' || G.mode === 'coinrush')) maxTraffic += 1;
+    // v1.14.2 lag fix: each traffic car is a multi-mesh GLB (draw calls
+    // + tris + shadow casters). Low runs one fewer car (min 3, mode
+    // identity kept); the emergency safety net sheds one more.
+    if (isLowQuality()) maxTraffic = Math.max(3, maxTraffic - 1);
+    if (emergencyPerf) maxTraffic = Math.max(3, maxTraffic - 1);
     let active = 0; for (const t of trafficPool) if (t.active) active++; // no filter alloc in the spawn tick
     if (active < maxTraffic) spawnTraffic(srnd(-340, -300));
     const baseTimer = G.mode === 'freedrive' ? srnd(2.0, 3.5) : G.mode === 'convoy' ? srnd(0.7, 1.4) : G.mode === 'coinrush' ? srnd(0.8, 1.6) : srnd(0.9, 2.0);
@@ -17682,7 +17761,7 @@ function update(dt) {
       const idle = todCurrent < 0.55 ? 0.95 : 0.72;
       t.brakeMat.color.setScalar(idle + 1.45 * t._brakeLevel); // v1.12 VS-155 clear brake step
     }
-    if (t._detail) t._detail.visible = Math.abs(t.z) < (effectiveQuality() === 'low' ? 75 : 110); // v1.12 SY-075
+    if (t._detail) t._detail.visible = Math.abs(t.z) < (effectiveQuality() === 'low' ? 60 : 110); // v1.12 SY-075; v1.14.2 Low detail 75 -> 60 m
     // v1.13 Step 5 indicator lamps: blink on the signalling side
     // (steady under Reduce Motion); mesh only drawn near/signalling.
     if (t._indicators) {
@@ -17721,7 +17800,7 @@ function update(dt) {
         // m6: no live bestRunCoins update here — recordRunEnd() owns it.
         save.stats.totalNearMisses = (save.stats.totalNearMisses || 0) + 1;
         popup(tr('hud.nearMissPop', { n: bonus, x: bonus / 25 })); blip(300 * (1 + G.combo * 0.12), 640 * (1 + G.combo * 0.12), 0.22, 'triangle', 0.045); whooshSoft(); // v1.9.1 soft vibrate(30);
-        showCaption(t('caption.nearMiss', { n: bonus }));
+        showCaption(tr('caption.nearMiss', { n: bonus })); // v1.14.2 fix: t is the traffic loop variable here (was a crash on near-miss)
         if (tutorialStep === 4) advanceTutorial();
         refreshComboHud();
       }
@@ -17742,7 +17821,7 @@ function update(dt) {
         // mode, not a run-ending crash. GP-090: Free Drive bumps are free.
         G.speedMs = Math.min(G.speedMs, Math.max(8.3, effSpeedKmh / 3.6)); G.kmh = G.speedMs * 3.6;
         popup(tr('hud.bump'), true); crashSound();
-        showCaption(t('caption.bumpTraffic'));
+        showCaption(tr('caption.bumpTraffic')); // v1.14.2 fix: t shadowed by traffic loop (was a crash on bump)
         G.invuln = 2;
       } else if (G.mode === 'mission') { missionFailed('You crashed into traffic.'); return; }
       else if (G.mode === 'timetrial') { timeTrialFailed('You crashed into traffic.'); return; }
@@ -18026,7 +18105,12 @@ function update(dt) {
     // v1.13 Step 1: high-speed notification mode (CSS shrinks the strip;
     // the toast policy defers/shortens). Change-only class write.
     const drivingFast = G.state === 'playing' && G.kmh >= 120;
-    document.body.classList.toggle('speed-lines', drivingFast && !save.settings.reduceMotion && save.settings.camera !== 'cockpit');
+    // v1.14.2: change-only class write (was a toggle every frame).
+    const speedLines = drivingFast && !save.settings.reduceMotion && save.settings.camera !== 'cockpit';
+    if (hudCache.speedLines !== speedLines) {
+      hudCache.speedLines = speedLines;
+      document.body.classList.toggle('speed-lines', speedLines);
+    }
     if (hudCache.drivingFast !== drivingFast) {
       hudCache.drivingFast = drivingFast;
       document.body.classList.toggle('driving-fast', drivingFast);
@@ -18052,7 +18136,7 @@ function update(dt) {
     const modeName = HUD_MODE_NAMES[G.mode] || 'Endless'; // v1.8 Phase 7: hoisted (was an object literal per frame)
     // Task C: hill chip — only on a meaningful grade, under the
     // weather chip (see #hud-hill in css/main.css, incl. short screens).
-    const hillEl = $('hud-hill');
+    const hillEl = hudCache._hillEl || (hudCache._hillEl = $('hud-hill')); // v1.14.2 cached
     if (hillEl) {
       const pct = Math.round(Math.abs(G.slope) * 100);
       const hillKey = Math.abs(G.slope) > 0.025 ? (G.slope > 0 ? 'U' : 'D') + pct : ''; // GP-036
@@ -18063,7 +18147,7 @@ function update(dt) {
       }
     }
     // Phase F: assist chip — lane assist / speed limit, live while driving.
-    const assistEl = $('hud-assist');
+    const assistEl = hudCache._assistEl || (hudCache._assistEl = $('hud-assist')); // v1.14.2 cached
     if (assistEl) {
       const aOn = save.settings.laneAssist || save.settings.easyMode;
       const lOn = save.settings.speedLimit || save.settings.easyMode;
@@ -18143,7 +18227,7 @@ function update(dt) {
       objEl.classList.toggle('hud-objective-faded', objFade);
     }
     } // end objDue (5 Hz objective strings; objFade evaluated there too)
-    const comboEl = $('hud-combo');
+    const comboEl = hudCache._comboEl || (hudCache._comboEl = $('hud-combo')); // v1.14.2 cached
     if (hudCache.comboOp !== (G.combo > 1 ? 1 : 0)) { hudCache.comboOp = G.combo > 1 ? 1 : 0; comboEl.style.opacity = hudCache.comboOp; }
     if (typeof hudCache.comboVal === 'number' && G.combo > hudCache.comboVal && G.combo > 1) {
       comboEl.classList.remove('pop'); void comboEl.offsetWidth; comboEl.classList.add('pop');
@@ -18334,12 +18418,12 @@ function updateDevOverlay(nowMs) {
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => clearTimeout(pressT));
 }
 // ---- v1.14 minimap/compass/altitude (canvas, 5 Hz, no alloc in loop) ----
-let _miniCtx = null, _miniAt = 0;
+let _miniCtx = null, _miniAt = 0, _miniEl = null, _miniLbl = null; // v1.14.2 cached elements
 function updateMinimap(nowMs) {
-  const cv = $('minimap'); if (!cv) return;
+  const cv = _miniEl || (_miniEl = $('minimap')); if (!cv) return;
   const show = (G.state === 'playing' || G.state === 'paused');
   if (cv.classList.contains('hidden') === show) cv.classList.toggle('hidden', !show);
-  if (!show || nowMs - _miniAt < 200) return;
+  if (!show || nowMs - _miniAt < (isLowQuality() ? 250 : 200)) return; // v1.14.2 Low 4 Hz
   _miniAt = nowMs;
   if (!_miniCtx) _miniCtx = cv.getContext('2d');
   const g = _miniCtx, W = cv.width, H = cv.height;
@@ -18358,7 +18442,7 @@ function updateMinimap(nowMs) {
   g.fillStyle = '#fff'; g.beginPath(); g.arc(W / 2 + G.x * 1.6, H - 12, 4, 0, 7); g.fill();
   const alt = Math.round(roadHeightAtZ(0) * 8 + (currentMap.id === 'alpine' ? 1450 : currentMap.id === 'snow' ? 980 : 120));
   const heading = Math.round(((roadCurveHeadingAt(-60) * 57.3) % 360 + 360) % 360);
-  const lbl = $('minimap-label');
+  const lbl = _miniLbl || (_miniLbl = $('minimap-label'));
   if (lbl) { const txt = `${alt} m · ${heading}°`; if (lbl.textContent !== txt) lbl.textContent = txt; }
 }
 function frame() {
