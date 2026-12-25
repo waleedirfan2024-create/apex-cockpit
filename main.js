@@ -31,7 +31,7 @@ import { EVENT_DEFS, DIFFICULTY_STAGES, difficultyAt, createWorldDirector } from
 // refreshSettings() used to overwrite it with a stale literal (fixed
 // v1.11.0). Bumped to 1.13.0 in Step 7 release (with package.json /
 // sw.js APP_VERSION / index.html; scripts/check-versions.mjs guards it).
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.14.3';
 // SY-006: escape save-derived strings before innerHTML (names are also
 // sanitised on load in js/save.js — defence in depth).
 const escHtml = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2530,7 +2530,7 @@ function updateWind(dt) {
     else if (wt === 'snowfall') target *= 1 - 0.35 * wi;
   }
   WIND.target = target;
-  WIND.strength += (target - WIND.strength) * Math.min(1, dt * 2.6);
+  WIND.strength += (target - WIND.strength) * dampK(dt, 2.6);
   if (Math.abs(WIND.strength) < 0.001 && target === 0) WIND.strength = 0;
   WIND.t += dt * (0.75 + WIND.strength * 0.45);
   WIND.uTime.value = WIND.t;
@@ -5111,7 +5111,7 @@ function updateWeatherParticles(dt, dz = 0) {
       else if (kind === 'mist') { // WD-010 + v1.13 Step 6 stratified layers
         x += Math.sin(G.time * 0.4 + i * 0.7) * dt * 1.6 * rm;
         const layerY = [0.6, 1.9, 3.8][i % 3]; // ground pool / road / canopy wisps
-        y += ((layerY + Math.sin(G.time * 0.5 + i) * 0.4) - y) * Math.min(1, dt * 0.5);
+        y += ((layerY + Math.sin(G.time * 0.5 + i) * 0.4) - y) * dampK(dt, 0.5);
         if (y < 0.35) y = 0.35; if (y > 7) y = 7;
       } else if (weatherDirector.type === 'heathaze') { // WD-011 faint slow shimmer dust
         x += (2.5 + (i % 5)) * dt * rm; y += Math.sin(G.time * 1.4 + i * 0.7) * dt * 0.5;
@@ -8082,7 +8082,7 @@ function updateExtras(dt, dz, playing, brake) {
   if (auroraOn) {
     const wxFade = weatherDirector.type === 'fogbank' ? 1 - weatherDirector.intensity * 0.85 : 1;
     const target = (EXTRAS.auroraForce ? 0.85 : Math.max(0, (0.55 - todCurrent) / 0.23)) * 0.8 * wxFade;
-    auroraMat.opacity += (target - auroraMat.opacity) * Math.min(1, dt * 2);
+    auroraMat.opacity += (target - auroraMat.opacity) * dampK(dt, 2);
     auroraMesh.position.set(G.x * 0.6, G.roadY + 165, -430);
     if (!save.settings.reduceMotion) auroraMesh.position.x += Math.sin(G.time * 0.07) * 26;
   }
@@ -9483,7 +9483,7 @@ function addVehicleExtras(car) {
 function updateVehicleLights(dt, brake, gas, playing) {
   const night = 1 - todCurrent;
   const headOn = !!save.settings.headlights;
-  const k = Math.min(1, dt * 14); // fast attack, no per-frame allocation
+  const k = dampK(dt, 14); // fast attack, no per-frame allocation
   if (carLightMats) {
     if (carLightMats.ledFront) {
       const target = (headOn ? 1.9 : 0.65 + 0.4 * night) * (effectiveQuality() === 'low' ? 1.25 : 1); // v1.12 direct-render compensation
@@ -9500,7 +9500,7 @@ function updateVehicleLights(dt, brake, gas, playing) {
       const on = save.settings.reduceMotion ? indicating
         : indicating && (G.time * (save.settings.comfortCam ? 1.1 : 1.6)) % 1 < 0.55; // v1.12 comfort: slower blink
       const target = on ? 2.0 : 0.3;
-      carLightMats.amber.emissiveIntensity += (target - carLightMats.amber.emissiveIntensity) * Math.min(1, dt * 18);
+      carLightMats.amber.emissiveIntensity += (target - carLightMats.amber.emissiveIntensity) * dampK(dt, 18);
     }
     if (carLightMats.caliper) {
       _caliperHeat = THREE.MathUtils.clamp(
@@ -9524,7 +9524,7 @@ function updateVehicleLights(dt, brake, gas, playing) {
   const flameCol = save.custom?.[currentCar.id]?.flame;
   const nitro = NITRO.active > 0;
   const flameOn = playing && !hide && (nitro || (flameCol && gas && G.kmh > 15));
-  _flameLevel += ((flameOn ? 1 : 0) - _flameLevel) * Math.min(1, dt * 10);
+  _flameLevel += ((flameOn ? 1 : 0) - _flameLevel) * dampK(dt, 10);
   const flicker = save.settings.reduceMotion ? 1 : 0.85 + 0.3 * Math.sin(G.time * 47) * Math.sin(G.time * 31 + 1.7);
   for (const f of exhaustFlames) {
     f.visible = _flameLevel > 0.03;
@@ -11240,7 +11240,7 @@ function applyWeatherVisuals(dt) {
   fogBlendTarget = def ? (FOG_BLEND[d.type] || 0) * Math.max(inten, front * 0.5) : 0;
   if (!(dt > 0)) fogBlend = fogBlendTarget;
   else {
-    fogBlend += (fogBlendTarget - fogBlend) * Math.min(1, dt * 1.4);
+    fogBlend += (fogBlendTarget - fogBlend) * dampK(dt, 1.4);
     if (Math.abs(fogBlendTarget - fogBlend) < 0.002) fogBlend = fogBlendTarget;
   }
   if (d.type === 'sandstorm' && inten >= 0.99) fogBlend = 0; // storm exact
@@ -13059,7 +13059,7 @@ function updateWorldActors(dt, dz) {
         const targetYaw = Math.cos(a.t * 0.85 * rm) >= 0 ? 0 : Math.PI; // WD-061 eased turn
         let dy = targetYaw - o.rotation.y;
         while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-        o.rotation.y += dy * Math.min(1, dt * 5);
+        o.rotation.y += dy * dampK(dt, 5);
       } else if (an.kind === 'tractor') {
         // WD-065: drives slowly along its track, turns at the ends.
         const cyc = Math.sin(a.t * 0.16 * rm);
@@ -13067,7 +13067,7 @@ function updateWorldActors(dt, dz) {
         const targetYaw = Math.cos(a.t * 0.16 * rm) >= 0 ? 0 : Math.PI;
         let dy = targetYaw - o.rotation.y;
         while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-        o.rotation.y += dy * Math.min(1, dt * 1.6);
+        o.rotation.y += dy * dampK(dt, 1.6);
         a._tractorSpeed = Math.abs(Math.cos(a.t * 0.16 * rm)) * rm;
       } else if (an.kind === 'wingL' || an.kind === 'wingR') {
         const flap = Math.sin(a.t * 2.6 * rm) * 0.34 * rm;
@@ -14149,8 +14149,13 @@ function safetyNetSample(rawDt) {
   if (rawDt * 1000 > Math.max(36, capMs * 1.3)) slowMsAcc += Math.min(rawDt, 0.25) * 1000;
   else slowMsAcc = Math.max(0, slowMsAcc - rawDt * 500); // decay twice as fast
   if (slowMsAcc < 2500 || slowNoteShown || slowNoteDismissed) return;
-  slowNoteShown = true;
   if (!emergencyPerf) { emergencyPerf = true; applyAmbientVisibility(); }
+  // v1.14.3 friend fix: already on Low — "try LOW" would be wrong, so
+  // suppress the note (particle cut above still applies). Do not consume
+  // the session-once flag: if quality is raised later and it is still
+  // slow, the note may then show. Cap the accumulator while suppressed.
+  if (effectiveQuality() === 'low') { slowMsAcc = 2500; return; }
+  slowNoteShown = true;
   showSlowNote();
 }
 function showSlowNote() {
@@ -16348,6 +16353,11 @@ function captureReplayImage(done) {
     const cv = document.createElement('canvas');
     cv.width = Math.max(2, Math.round(src.width * scale));
     cv.height = Math.max(2, Math.round(src.height * scale));
+    // v1.14.3 friend fix: WebGL buffer is cleared after compositing
+    // (preserveDrawingBuffer off) — refill it in the same task before
+    // copying, else the replay photo is black. Medium+ must refill via
+    // the composer (bloom/grade), Low renders direct (frame() parity).
+    if (effectiveQuality() === 'low') renderer.render(scene, camera); else composer.render();
     cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
     cv.toBlob(blob => {
       replayCapturePending = false;
@@ -17076,7 +17086,7 @@ function autoDrive(dt) {
   if ((bestScore < -42 && nearestAhead < 52 + G.speedMs * 0.8) ||
       (nearestAhead < 38 && G.kmh > 92)) { autoBrake = true; autoGas = false; }
   const want = THREE.MathUtils.clamp((bestLane - G.x) * 0.78, -1, 1);
-  G.steer += (want - G.steer) * Math.min(1, dt * 4.2);
+  G.steer += (want - G.steer) * dampK(dt, 4.2);
 }
 
 // v1.13 Step 2 (A-1): presentation work runs ONCE per rendered frame, not
@@ -17186,8 +17196,8 @@ function update(dt) {
   // at rate 4.
   const noSteerInput = !input.wheelActive && !input.tiltActive && input.padSteer === 0 && steerBtnVal === 0 && !keyDown('left') && !keyDown('right') && !assistActive && !(AUTO && playing);
   if (AUTO && playing) autoDrive(dt);
-  else if (noSteerInput) G.steer += (0 - G.steer) * Math.min(1, dt * 4 * stats.handling);
-  else G.steer += (steerTarget - G.steer) * Math.min(1, dt * 5 * stats.handling);
+  else if (noSteerInput) G.steer += (0 - G.steer) * dampK(dt, 4 * stats.handling);
+  else G.steer += (steerTarget - G.steer) * dampK(dt, 5 * stats.handling);
   // Physics come from the selected car's effective stats (data/cars.js + upgrades),
   // scaled by the surface under the car (asphalt 1.0, sand 0.65, ice 0.4, dirt 0.72
   // — blended with the car's offroad stat, see surfaceFactor()).
@@ -17469,8 +17479,8 @@ function update(dt) {
       // Coin Magnet (R-15): coins home to the car at range. The pull must
       // beat the treadmill (dz) or a coin just hovers ahead of the car.
       c.mesh.position.z -= dz;
-      c.mesh.position.x += (G.x - c.mesh.position.x) * Math.min(1, dt * 10);
-      c.mesh.position.z += (0 - c.mesh.position.z) * Math.min(1, dt * 10);
+      c.mesh.position.x += (G.x - c.mesh.position.x) * dampK(dt, 10);
+      c.mesh.position.z += (0 - c.mesh.position.z) * dampK(dt, 10);
     }
     if (playing && Math.abs(c.mesh.position.z) < 2.2 && Math.abs(c.mesh.position.x - G.x) < 1.3) {
       c.active = false; c.mesh.visible = false;
@@ -17757,7 +17767,7 @@ function update(dt) {
     // distance-LOD'd so far traffic costs no extra call on Low.
     if (t.brakeMat) {
       const braking = effSpeedKmh < t.speedKmh * 0.9 ? 1 : 0;
-      t._brakeLevel += (braking - t._brakeLevel) * Math.min(1, dt * 10);
+      t._brakeLevel += (braking - t._brakeLevel) * dampK(dt, 10);
       const idle = todCurrent < 0.55 ? 0.95 : 0.72;
       t.brakeMat.color.setScalar(idle + 1.45 * t._brakeLevel); // v1.12 VS-155 clear brake step
     }
@@ -17876,19 +17886,19 @@ function update(dt) {
   // carBody, so it pitches with the dash exactly as before.
   const pitch = THREE.MathUtils.clamp(-accel * 0.004 + (brake ? 0.02 : 0), -0.035, 0.035) + Math.atan(G.slope) + extrasAirPitch() // GP-055;
   const roll = THREE.MathUtils.clamp(G.steer * 0.035, -0.04, 0.04);
-  carBody.rotation.x += (pitch - carBody.rotation.x) * Math.min(1, pdt * 5);
+  carBody.rotation.x += (pitch - carBody.rotation.x) * dampK(pdt, 5);
   // GP-029/VS-140: suspension — body height lags roadY changes (crest
   // lightness, dip compression), capped so wheels never visibly float.
   if (carBody.userData._springY === undefined) carBody.userData._springY = G.roadY;
-  carBody.userData._springY += (G.roadY - carBody.userData._springY) * Math.min(1, pdt * 6);
+  carBody.userData._springY += (G.roadY - carBody.userData._springY) * dampK(pdt, 6);
   carBody.position.y = THREE.MathUtils.clamp(carBody.userData._springY - G.roadY, -0.09, 0.09)
     * (save.settings.reduceMotion ? 0.3 : 1);
-  carBody.rotation.z += (roll - carBody.rotation.z) * Math.min(1, pdt * 5);
+  carBody.rotation.z += (roll - carBody.rotation.z) * dampK(pdt, 5);
   if (CRASH.active && !save.settings.reduceMotion) {
     const cf = Math.min(1, CRASH.t / CRASH.dur), ce = 1 - Math.pow(1 - cf, 3);
     carBody.rotation.y = CRASH.spinDir * ce * 0.85;
     carBody.position.y += Math.sin(cf * Math.PI) * 0.22 * (1 - cf);
-  } else if (!CRASH.active && carBody.rotation.y) carBody.rotation.y *= Math.max(0, 1 - pdt * 6);
+  } else if (!CRASH.active && carBody.rotation.y) carBody.rotation.y *= Math.max(0, 1 - dampK(pdt, 6));
   // v1.13 Step 5 wheel counter-suspension: tyres stay planted while
   // the body springs/pitches/rolls — each wheel counter-moves against
   // body spring + pitch (by axle z) + roll (by side x), capped so the
@@ -18259,19 +18269,26 @@ let lastCapRender = 0, fpsFrames = 0, fpsAccumMs = 0;
 // Motion turns it off entirely; see the camera block in update().
 let shakeT = 0, shakeDur = 1, shakeAmp = 0;
 function addShake(amp, dur) { shakeAmp = Math.max(shakeAmp, amp); shakeDur = dur; shakeT = Math.max(shakeT, dur); }
-// Fixed timestep (Phase 3, R-44 — fixes T10). The old loop clamped dt at
-// 0.05 s, so below 20 fps the sim ran slower than real time (slow-motion
-// on slow phones). Now real time accumulates and the sim advances in
-// exact 1/60 s slices, so physics is frame-rate independent: a 6 s
-// full-throttle run covers the same distance at 10 fps as at 60 fps.
-// MAX_STEPS caps the catch-up per rendered frame (5 steps = 0.083 s of
-// sim): at ~9 fps and above the sim keeps up exactly; below that it
-// slows gracefully instead of spiralling (too many steps per frame).
-// Leftover debt beyond the cap is dropped, never banked. Rendering still
-// happens once per frame. stepSim()/zeroTo100() keep calling update(1/60)
-// directly, so the harness measures the same step the loop now uses.
-const STEP = 1 / 60, MAX_STEPS = 5; // SY-086 fewer catch-up steps when FPS is low (debt dropped below)
-let simAccumulator = 0;
+// Timestep (Phase 3 R-44 fixed-step; v1.14.3 friend fix variable-split,
+// see frame()): real frame time clamped to 0.1 s is split into steps of
+// ~1/60 s or less, so 90/120 Hz screens move every frame and a slow
+// phone never spirals. stepSim() still calls update(1/60) directly.
+const STEP = 1 / 60; // v1.14.3: nominal step; frame() splits real frame time into steps of STEP or less
+// Frame-rate-independent form of the old per-step linear lerp
+// x += (target-x)*min(1,dt*rate): identical at dt=STEP (60 Hz feel
+// preserved exactly) and composing exactly when split at 90/120 Hz.
+function dampK(dt, rate) { return 1 - Math.pow(1 - Math.min(1, rate / 60), dt * 60); } // literal 1/60: boot weather code calls this before STEP executes
+// v1.14.3: split one rendered frame's sim time into steps of ~STEP or
+// less (see frame()); shared with the __game pacing-test hook.
+function advanceSim(frameDt) {
+  if (!(frameDt > 0)) return 0; // zero-length frame: no sim step (old accumulator also ran none)
+  const steps = Math.max(1, Math.ceil(frameDt / STEP - 0.05));
+  const h = frameDt / steps;
+  presentFrameSteps = steps; presentStepIdx = 0;
+  for (let i = 0; i < steps; i++) stepOnce(h);
+  presentFrameSteps = 0; presentStepIdx = 0;
+  return steps;
+}
 function stepOnce(dt) {
   if (G.state === 'garage' || G.state === 'upgrades' || G.state === 'customise' || G.state === 'photo') updateGarage(dt);
   // GP-096: Settings opened FROM pause is still paused — the simulation
@@ -18489,8 +18506,13 @@ function frame() {
     }
   }
   updateWind(Math.min(rawDt, 0.1)); // v1.13 Step 5 vegetation sway
-  const _clockDt = Math.min(clock.getDelta(), 0.25);
-  simAccumulator += CRASH.active ? _clockDt * 0.28 : _clockDt; // v1.14 slow-mo
+  // v1.14.3 friend fix (uneven motion): the old fixed 1/60 accumulator
+  // with no interpolation showed NO movement on many 90/120 Hz frames.
+  // Now real frame time (clamped 0.1 s, crash slow-mo 0.28 kept) is
+  // split into steps of ~1/60 s or less, so every rendered frame moves
+  // and handling/timers (dt-scaled; smoothing via dampK) match at
+  // 60/90/120 Hz. Below ~10 fps sim time is dropped, never spirals.
+  const frameDt = Math.min(clock.getDelta(), 0.1) * (CRASH.active ? 0.28 : 1);
   if (CRASH.active && G.state === 'playing') {
     CRASH.t = (nowMs - (CRASH.startAt || nowMs)) / 1000; // wall clock: slow devices still finish in ~1s
     if (CRASH.t >= CRASH.dur) finalizeGameOver();
@@ -18499,12 +18521,7 @@ function frame() {
   updateDevOverlay(nowMs); updateMinimap(nowMs);
   // v1.13 Step 2: presentation runs on the LAST step of this frame only
   // (see update()). Garage steps present every step (showroom orbit).
-  presentFrameSteps = Math.min(MAX_STEPS, Math.floor(simAccumulator / STEP));
-  presentStepIdx = 0;
-  let steps = 0;
-  while (simAccumulator >= STEP && steps < MAX_STEPS) { stepOnce(STEP); simAccumulator -= STEP; steps++; }
-  presentFrameSteps = 0; presentStepIdx = 0;
-  if (simAccumulator >= STEP) simAccumulator = 0; // drop uncatchable debt
+  advanceSim(frameDt);
   renderer.info.reset();
   if (G.state === 'garage' || G.state === 'upgrades' || G.state === 'customise' || G.state === 'photo') {
     if (envScaleK !== 1) applyEnvScale(1); // studio showroom never inherits driving night dimming
@@ -19308,7 +19325,7 @@ function updateGarage(dt) {
     // Car-switch transition: ease back to the hero angle.
     const d = garageRotTarget - turntable.rotation.y;
     if (rm || Math.abs(d) < 0.002) { turntable.rotation.y = garageRotTarget; garageRotTarget = null; }
-    else turntable.rotation.y += d * Math.min(1, dt * 3.2);
+    else turntable.rotation.y += d * dampK(dt, 3.2);
   } else if (!dragging && !rm && now - lastDragAt > 3000) {
     turntable.rotation.y += dt * 0.25; // auto-rotate when idle for 3 s
   }
@@ -19318,7 +19335,7 @@ function updateGarage(dt) {
     const e = 1 - Math.pow(1 - garageRevealT, 3);
     garageModel.scale.setScalar(0.97 + 0.03 * e);
     garageModel.position.y = -0.05 * (1 - e);
-    garageModel.position.x *= Math.max(0, 1 - dt * 7); // v1.14 slide-in ease
+    garageModel.position.x *= Math.max(0, 1 - dampK(dt, 7)); // v1.14 slide-in ease
   }
   // Loading silhouette breathes; the stage ring pulses while loading.
   if (garageSilhouette && !rm) {
@@ -19351,8 +19368,7 @@ function updateGarage(dt) {
   // (the player is composing a shot) and under reduceMotion.
   if (garageCamTarget) {
     if (!garageCamBase) garageCamBase = garageCamera.position.clone();
-    const k = Math.min(1, dt * 4);
-    garageCamBase.lerp(garageCamTarget.pos, k);
+    garageCamBase.lerp(garageCamTarget.pos, dampK(dt, 4));
     garageDriftT += dt;
     const driftOn = !rm && !dragging && G.state !== 'photo' && now - lastDragAt > 4000;
     const dx = driftOn ? Math.sin(garageDriftT * 0.16) * 0.11 : 0;
@@ -20845,6 +20861,11 @@ window.__game = {
   // stepping the simulation without rendering. Needs ?traffic=0 (no crashes).
   // Verification helper: step the simulation N seconds without rendering
   // (same update() the frame loop calls; autopilot only when ?auto=1).
+  // v1.14.3 friend-fix hooks: drive advanceSim at a simulated refresh
+  // rate, force the safety net, and capture the replay photo on demand.
+  advanceSim, safetyNetSample, captureReplayImage, effectiveQuality,
+  clearReplayImage: () => { if (replayImg) URL.revokeObjectURL(replayImg); replayImg = null; replayCapturePending = false; },
+  resetSafetyNet: () => { slowMsAcc = 0; slowNoteShown = false; slowNoteDismissed = false; emergencyPerf = false; const el = document.getElementById('slow-note'); if (el) el.remove(); },
   stepSim: (seconds) => {
     const n = Math.round(seconds * 60);
     for (let i = 0; i < n && G.state === 'playing'; i++) update(1 / 60);
