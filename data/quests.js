@@ -28,7 +28,7 @@ export const WEEKLY_CHALLENGES = [
   { id: 'wq-coins-150', name: 'Treasure Hunter', desc: 'Collect 150 coin pickups this week', metric: 'coins', target: 150, rewardCoins: 300, rewardXp: 100 },
   { id: 'wq-nearmiss-25', name: 'Daredevil Week', desc: 'Do 25 near-misses this week', metric: 'nearMiss', target: 25, rewardCoins: 300, rewardXp: 100 },
   { id: 'wq-dist-25km', name: 'Marathon Driver', desc: 'Drive 25 km this week', metric: 'distanceM', target: 25000, rewardCoins: 400, rewardXp: 120 },
-  { id: 'wq-maps-5', name: 'World Tour', desc: 'Drive on all 5 maps this week', metric: 'mapsDriven', target: 5, rewardCoins: 350, rewardXp: 120 },
+  { id: 'wq-maps-5', name: 'World Tour', desc: 'Drive on all 6 maps this week', metric: 'mapsDriven', target: 6, rewardCoins: 350, rewardXp: 120 },
   { id: 'wq-missions-5', name: 'Mission Master', desc: 'Complete 5 missions this week', metric: 'missions', target: 5, rewardCoins: 400, rewardXp: 150 },
   { id: 'wq-runs-15', name: 'Daily Driver', desc: 'Finish 15 runs this week', metric: 'runs', target: 15, rewardCoins: 300, rewardXp: 100 },
 ];

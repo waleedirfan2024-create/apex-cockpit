@@ -1,10 +1,10 @@
 // Apex Cockpit — map data (Phase 3: moved out of main.js into data/maps.js).
-// The five environments. Grip lives in SURFACE_GRIP in main.js (keyed by
+// The six environments. Grip lives in SURFACE_GRIP in main.js (keyed by
 // road/surface kind) — see the comment inside the MAPS table below.
 // ---------- MAPS (Phase 2) ----------
 // Each map is a proper 3D environment: its own sky/fog/sun, terrain with
 // real height variation beside the road, road surface + grip, scenery,
-// particles and distant landmarks. All five are unlocked from the start
+// particles and distant landmarks. All six are unlocked from the start
 // (no map paywall — see DECISION in PROGRESS.md / map select screen).
 // v1.8 Phase 1 lighting foundation: exposure/sun/hemi/fill/fog retuned per
 // map (rich but not blown out; city road lifted out of near-black, desert/

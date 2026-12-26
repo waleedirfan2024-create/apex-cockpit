@@ -32,8 +32,8 @@ export const ACHIEVEMENTS = [
     desc: 'Complete 5 missions.',
     test: c => c.missionsDone >= 5 },
   { id: 'mission-master', icon: '👑', svg: ICON_TROPHY, cat: 'progress', rarity: 'legendary', name: 'Mission Master',
-    desc: 'Complete all 25 missions.',
-    test: c => c.missionsDone >= 25 },
+    desc: 'Complete all 28 missions.',
+    test: c => c.missionsDone >= 28 }, // v1.15 target raised for Alpine missions; already-earned badge stays earned (unlocks persist)
   { id: 'road-10k', icon: '🛣️', svg: ICON_MAP, cat: 'driving', rarity: 'rare', name: 'Road Tripper',
     desc: 'Drive 10 km in total across all runs.',
     test: c => c.totalDistance >= 10000 },
@@ -75,8 +75,8 @@ export const ACHIEVEMENTS = [
     desc: 'Reach 200 km/h in any car.',
     test: c => c.topSpeed >= 200 },
   { id: 'all-maps', icon: '🗺️', svg: ICON_MAP, cat: 'driving', rarity: 'epic', name: 'World Tour',
-    desc: 'Drive all five maps.',
-    test: c => c.mapsDrivenCount >= 5 },
+    desc: 'Drive all six maps.',
+    test: c => c.mapsDrivenCount >= 6 }, // v1.15 Alpine Pass added; already-earned badge stays earned
   { id: 'daily-3', icon: '🎁', svg: ICON_GIFT, cat: 'progress', rarity: 'common', name: 'Regular',
     desc: 'Claim the daily reward 3 times.',
     test: c => c.dailyClaims >= 3 },

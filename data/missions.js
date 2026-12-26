@@ -1,5 +1,5 @@
 // Apex Cockpit — missions (Phase 3).
-// 25 missions, 5 per map. Every objective is measurable in the endless
+// 28 missions: 5 per original map + 3 Alpine Pass missions. Every objective is measurable in the endless
 // recycled-segment engine — distance, run coins, near-misses, speed held,
 // elapsed time, or metres driven on a loose surface — so completion can be
 // detected in code every frame (see checkMissionProgress() in main.js).
@@ -101,11 +101,11 @@ export const MISSIONS = [
     desc: 'Cover 3 km of highway in 2 minutes or less.',
     objective: 'Drive 3,000 m in 120 s', reward: 520 },
   { id: 'alpine-1', map: 'alpine', name: 'Mountain Descent', type: 'distance', target: 2000, reward: 220,
-    desc: 'Descend Alpine Pass for 2 km through the hairpins.' },
+    desc: 'Descend Alpine Pass for 2 km through the hairpins.', objective: 'Drive 2,000 m' },
   { id: 'alpine-2', map: 'alpine', name: 'Hill Climb', type: 'timed', target: 2500, timeLimit: 150, reward: 300,
-    desc: 'Climb 2.5 km of Alpine Pass in 150 seconds or less.' },
+    desc: 'Climb 2.5 km of Alpine Pass in 150 seconds or less.', objective: 'Drive 2,500 m in 150 s' },
   { id: 'alpine-3', map: 'alpine', name: 'Hairpin Hero', type: 'nearmiss', target: 3, reward: 260,
-    desc: 'Score 3 near-misses on Alpine Pass (above 60 km/h).' },
+    desc: 'Score 3 near-misses on Alpine Pass (above 60 km/h).', objective: 'Score 3 near-misses' },
 
 ];
 
