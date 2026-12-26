@@ -4,7 +4,7 @@
 // activate. Navigation is cache-first from the versioned cache (SY-056:
 // network-first HTML + cache-first JS could pair a new shell with old
 // scripts); updates arrive via the update toast / next launch.
-const APP_VERSION = '1.14.3'; // v1.14.2 lag fix: Low/Medium pixel caps, faster DRS/adaptive, draw-call LOD, recycle-spike trims (sandstorm untouched)
+const APP_VERSION = '1.15.0'; // v1.15.0 mobile smoothness: cross-segment buckets, even frame cap, phone shadows-off default (sandstorm untouched)
 const CACHE_NAME = 'apex-cockpit-v' + APP_VERSION;
 
 // App shell + assets. Every file the game needs to boot and play offline.
