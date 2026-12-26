@@ -4424,7 +4424,8 @@ body.left-handed #hud-nitro{left:calc(var(--hud-safe-l) + 86px);right:auto;}
 .notif-suppressed{display:none !important;}
 /* the one slot (all sizes while driving; compact on phones below) */
 body.playing #hud-event,body.playing #ach-toast,body.playing #popup-layer,
-body.playing #sound-captions,body.playing #tutorial,body.playing #weather-tip{
+body.playing #sound-captions,body.playing #tutorial,body.playing #weather-tip,
+body.playing #slow-note{
   position:fixed;left:50%;right:auto;transform:translateX(-50%);
   top:calc(var(--hud-safe-t) + 54px);bottom:auto;z-index:60;
   width:max-content;max-width:min(64vw,460px);text-align:center;}
@@ -4449,6 +4450,9 @@ body.playing #tutorial #btn-tutorial-skip{min-height:44px;padding:6px 12px;font-
 body.playing #weather-tip{font-size:13px;padding:7px 10px;border-radius:14px;max-width:min(72vw,520px);}
 body.playing #weather-tip-icon,body.playing #weather-tip-pip{display:none;}
 body.playing #btn-weather-tip-close{min-height:44px;padding:6px 12px;}
+/* v1.15: slow-performance note lives in the same one-message slot */
+body.playing #slow-note{font-size:12.5px;padding:6px 10px;border-radius:14px;align-items:center;}
+body.playing #slow-note button{min-width:44px;min-height:44px;}
 
 /* phone landscape = the app view: calm edges, clear road centre */
 @media (orientation:landscape) and (max-height:500px){
