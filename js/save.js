@@ -133,7 +133,9 @@ export const DEFAULT_SETTINGS = {
   // deep-copied on load/reset — never share the DEFAULT_SETTINGS reference.
   resScale: 1, // render resolution multiplier (1 / 0.75 / 0.5)
   shadows: true, bloomOn: true, aoOn: true, particles: 'high', // 'high' | 'low' | 'off' (aoOn: v1.13 Step 4 AO pass, High/Ultra only)
-  fpsCap: 'unlimited', // 'unlimited' | '60' | '30'
+  fpsCap: 'unlimited', // 'unlimited' | '60' | '30' (v1.15 profile 3: phones default 60, weak phones 30)
+  fpsCapExplicit: false, // v1.15: player picked a cap by hand (device defaults must not override)
+  shadowsExplicit: false, // v1.15: player toggled shadows by hand (phone default-off must not override)
   fpsCounter: false,
   ambience: 0.8, ui: 0.8, // ambience = per-map ambient loops + birds; ui = button clicks
   keys: { gas: 'KeyW', brake: 'KeyS', left: 'KeyA', right: 'KeyD', nitro: 'KeyN', camera: 'KeyC', pause: 'KeyP', restart: 'KeyR' },
@@ -192,24 +194,76 @@ export function isEntryMobileDevice(device = {}) {
   if (coarse && mem !== null && mem <= 3) return true; // low-memory touch device
   return false;
 }
+// v1.15 profile 3 (mobile smoothness): a phone that never picked a frame
+// cap by hand defaults to an even 60 cap (90/120 Hz panels waste battery
+// and heat rendering frames the game cannot sustain evenly); a weak
+// phone (little reported memory and/or few cores) defaults to an even
+// 30 cap, which paces perfectly on 60/90/120 Hz panels and leaves the
+// GPU headroom to hold it. Shadows default OFF on phones (the contact-
+// blob AO floor already grounds everything; the shadow pass was the
+// single biggest fill cost on Medium). A saved manual choice — named
+// preset, explicit cap, explicit shadows toggle — is always preserved;
+// AUTO saves migrate because AUTO means "the game picks".
+export function isWeakMobileDevice(device = {}) {
+  if (!isEntryMobileDevice(device)) return false;
+  const mem = (typeof device.deviceMemory === 'number' && isFinite(device.deviceMemory))
+    ? device.deviceMemory : null;
+  const cores = (typeof device.hardwareConcurrency === 'number' && isFinite(device.hardwareConcurrency))
+    ? device.hardwareConcurrency : null;
+  if (mem !== null && mem <= 3) return true;
+  if (cores !== null && cores <= 4) return true;
+  if (mem !== null && mem <= 4 && cores !== null && cores <= 6) return true;
+  return false;
+}
+export function isMobileDevice(device = {}) {
+  if (!device || typeof device !== 'object') return false;
+  return isEntryMobileDevice(device)
+    || (!!device.smallScreen && (!!device.coarsePointer || !!device.userAgentMobile))
+    || (!!device.userAgentMobile && !!device.coarsePointer);
+}
+export function defaultFpsCapForDevice(device = {}) {
+  if (!isMobileDevice(device)) return 'unlimited'; // desktop keeps the saved/default cap
+  return isWeakMobileDevice(device) ? '30' : '60';
+}
 export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
   if (!saveObj || typeof saveObj !== 'object') return { applied: false, reason: 'no-save' };
   if (!saveObj.settings || typeof saveObj.settings !== 'object') saveObj.settings = {};
   const st = saveObj.settings;
   const version = (typeof st.gfxProfileVersion === 'number' && isFinite(st.gfxProfileVersion))
     ? Math.floor(st.gfxProfileVersion) : 0;
-  if (version >= 2) return { applied: false, reason: 'already-set' };
-  st.gfxProfileVersion = 2; // v1.14.2 smooth-profile migration (see header)
+  if (version >= 3) return { applied: false, reason: 'already-set' };
+  st.gfxProfileVersion = 3; // v1.15 phone cap + shadows-off migration (see header)
+  // v1.15: cap/shadows defaults land on AUTO + untouched saves only.
+  // A manual named preset with an untouched cap keeps its saved cap:
+  // before fpsCapExplicit existed, a hand-picked UNLIMITED is
+  // indistinguishable from the shipped default, so it is preserved.
+  const autoOrUntouched = !!st.graphicsAuto
+    || (!st.gfxExplicit && st.graphics === 'high' && st.resScale === 1);
+  // SY-016 untouched test must run BEFORE the shadows-off default
+  // below mutates st.shadows, or a fresh save stops looking untouched.
+  const untouched = !st.gfxExplicit && st.graphics === 'high' && st.resScale === 1
+    && st.shadows !== false && st.bloomOn !== false && st.particles === 'high';
+  let capApplied = false;
+  if (isMobileDevice(device) && autoOrUntouched) {
+    if (!st.fpsCapExplicit && st.fpsCap === 'unlimited') {
+      st.fpsCap = defaultFpsCapForDevice(device);
+      capApplied = true;
+    }
+    if (!st.shadowsExplicit && st.shadows !== false) {
+      st.shadows = false; // phone default: contact AO instead of shadow pass
+      capApplied = true;
+    }
+  }
   if (!isEntryMobileDevice(device)) {
     // v1.13 Step 3: an untouched desktop default is AUTO too (main.js
     // re-detects the level at boot); a manual choice is never touched.
     if (!st.gfxExplicit && st.graphics === 'high' && st.resScale === 1) st.graphicsAuto = true;
-    return { applied: false, reason: 'desktop' };
+    return capApplied
+      ? { applied: true, reason: 'mobile-cap-default' }
+      : { applied: false, reason: 'desktop' };
   }
   // SY-016: an old/imported save whose graphics differ from the shipped
   // defaults was chosen deliberately — never silently overwrite it.
-  const untouched = !st.gfxExplicit && st.graphics === 'high' && st.resScale === 1
-    && st.shadows !== false && st.bloomOn !== false && st.particles === 'high';
   if (untouched) {
     st.graphicsAuto = true; // v1.13 Step 3: untouched defaults = AUTO (visible in Settings)
     st.graphics = 'low';
@@ -239,7 +293,9 @@ export function applyDeviceGraphicsDefaults(saveObj, device = {}) {
     }
     return { applied: true, reason: 'mobile-auto-smooth' };
   }
-  return { applied: false, reason: 'manual-preserved' };
+  return capApplied
+    ? { applied: true, reason: 'mobile-cap-default' }
+    : { applied: false, reason: 'manual-preserved' };
 }
 export function defaultStats() {
   return { totalDistance: 0, totalCoinsEarned: 0, totalNearMisses: 0, topSpeed: 0,
@@ -295,7 +351,7 @@ function sanitizeSettings(st) {
   if (![0.9, 1, 1.1].includes(st.brightness)) st.brightness = 1;
   for (const k of ['adaptive', 'shadows', 'bloomOn', 'aoOn', 'fpsCounter', 'autoAccel', 'highContrast',
     'subtitles', 'laneAssist', 'speedLimit', 'headlights', 'reduceMotion', 'muted', 'colorblind',
-    'easyMode', 'tilt', 'haptics', 'breakReminder', 'musicMuted', 'pipTips', 'gfxExplicit', 'comfortCam', 'graphicsAuto']) st[k] = !!st[k];
+    'easyMode', 'tilt', 'haptics', 'breakReminder', 'musicMuted', 'pipTips', 'gfxExplicit', 'comfortCam', 'graphicsAuto', 'fpsCapExplicit', 'shadowsExplicit']) st[k] = !!st[k];
   // Key bindings: strings, no duplicates (a duplicate falls back to default).
   st.keys = { ...DEFAULT_SETTINGS.keys, ...(st.keys && typeof st.keys === 'object' ? st.keys : {}) };
   const seenCodes = new Set();
@@ -501,7 +557,8 @@ export function ensureSaveFields(sv) {
   sv.collection.titles = _strList(sv.collection.titles);
   if (!sv.ghosts || typeof sv.ghosts !== 'object' || Array.isArray(sv.ghosts)) sv.ghosts = {};
   for (const k of Object.keys(sv.ghosts)) { // SY-022 bounded ghost storage
-    if (!/^(city|desert|snow|forest|highway)_(endless|mission|timetrial|freedrive|checkpoint|daily|convoy|coinrush)$/.test(k)) { delete sv.ghosts[k]; continue; }
+    // v1.15 alpine ghosts survive sanitising
+    if (!/^(city|desert|snow|forest|highway|alpine)_(endless|mission|timetrial|freedrive|checkpoint|daily|convoy|coinrush)$/.test(k)) { delete sv.ghosts[k]; continue; }
     const g = sv.ghosts[k];
     if (!g || typeof g !== 'object' || !Array.isArray(g.path)) { delete sv.ghosts[k]; continue; }
     g.path = g.path.slice(0, 400).map(x => Math.round(Math.max(-6, Math.min(6, _num(x, 0))) * 100) / 100); // SY-022 rounded
@@ -524,7 +581,22 @@ export function ensureSaveFields(sv) {
   sv.tutorialDone = !!sv.tutorialDone;
   sv.unlocked = { modes: false, quests: false, upgrades: false, roadpass: false, collection: false, photo: false, ...(sv.unlocked && typeof sv.unlocked === 'object' ? sv.unlocked : {}) };
   for (const k of Object.keys(sv.unlocked)) sv.unlocked[k] = !!sv.unlocked[k];
-  sv._seenScreens = _strList(sv._seenScreens, 40); // SY-015 declared + normalised
+  // v1.15: _seenScreens is an OBJECT map ({quests:true}) in main.js, but
+  // this sanitiser used to force it to an ARRAY — markSeen() then set
+  // properties on the array, JSON.stringify dropped them, and NEW badges
+  // came back every reload. Migrate array entries to object keys.
+  if (Array.isArray(sv._seenScreens)) {
+    const seenObj = {};
+    for (const k of _strList(sv._seenScreens, 40)) seenObj[k] = true;
+    sv._seenScreens = seenObj;
+  } else if (!sv._seenScreens || typeof sv._seenScreens !== 'object') sv._seenScreens = {};
+  else {
+    const seenObj = {};
+    for (const k of Object.keys(sv._seenScreens).slice(0, 40)) {
+      if (k && sv._seenScreens[k]) seenObj[k.slice(0, 64)] = true;
+    }
+    sv._seenScreens = seenObj;
+  }
   sv.lastSeenAt = _int(sv.lastSeenAt, 0, 9999999999999, 0); // SY-021 clock guard
   return sv;
 }

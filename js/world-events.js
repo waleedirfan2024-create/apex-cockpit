@@ -28,7 +28,7 @@
 //  - Deterministic: same seed + same distances/contexts => same events
 //    at the same distances (Daily Challenge friendly).
 
-export const MAP_IDS = Object.freeze(['city', 'desert', 'snow', 'forest', 'highway']);
+export const MAP_IDS = Object.freeze(['city', 'desert', 'snow', 'forest', 'highway', 'alpine']); // v1.15 Alpine Pass
 const ALL_MAPS = MAP_IDS;
 
 export const MIN_FIRST_EVENT_M = 350;   // first event never starts before this
@@ -107,13 +107,13 @@ export const EVENT_DEFS = Object.freeze({
   branch:     def('branch', ['forest'], 'hazard', 2, 6, 3400, 110, 10, 1),
 
   // --- Snow Peaks ----------------------------------------------------------
-  goats:      def('goats', ['snow'], 'wonder', 1, 6, 2800, 100, 12, 0,
+  goats:      def('goats', ['snow', 'alpine'], 'wonder', 1, 6, 2800, 100, 12, 0,
     { reduceMotion: 'gentle', sound: 'goat' }),
-  fox:        def('fox', ['snow'], 'wonder', 1, 5, 2600, 90, 10, 0,
+  fox:        def('fox', ['snow', 'alpine'], 'wonder', 1, 5, 2600, 90, 10, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
-  snowdrift:  def('snowdrift', ['snow'], 'hazard', 2, 6, 3400, 120, 12, 1,
+  snowdrift:  def('snowdrift', ['snow', 'alpine'], 'hazard', 2, 6, 3400, 120, 12, 1,
     { lowQuality: 'reduced' }),
-  snowcloud:  def('snowcloud', ['snow'], 'wonder', 1, 5, 3000, 110, 16, 0,
+  snowcloud:  def('snowcloud', ['snow', 'alpine'], 'wonder', 1, 5, 3000, 110, 16, 0,
     { reduceMotion: 'gentle', lowQuality: 'reduced' }),
 
   // --- Sunset City ---------------------------------------------------------
@@ -145,7 +145,7 @@ export const EVENT_DEFS = Object.freeze({
     { sound: 'creak' }),
   deercross:  def('deercross', ['forest'], 'wonder', 1, 6, 3600, 140, 14, 0,
     { reduceMotion: 'gentle', sound: 'deer' }),
-  goatcross:  def('goatcross', ['snow'], 'wonder', 1, 6, 3600, 140, 14, 0,
+  goatcross:  def('goatcross', ['snow', 'alpine'], 'wonder', 1, 6, 3600, 140, 14, 0,
     { reduceMotion: 'gentle', sound: 'goat' }),
   sheepcross: def('sheepcross', ['highway'], 'wonder', 1, 6, 3600, 140, 14, 0,
     { reduceMotion: 'gentle', sound: 'sheep' }),

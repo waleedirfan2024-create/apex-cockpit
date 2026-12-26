@@ -178,7 +178,7 @@ export function questProgressMaps(save, mapIds) {
     save.quests.weeklyMaps = [...set];
     mapIds = save.quests.weeklyMaps;
   }
-  // Weekly "drive on all 5 maps": progress = distinct maps driven this week.
+  // Weekly "drive on all 6 maps": progress = distinct maps driven this week.
   for (const q of save.quests?.weekly || []) {
     const def = questById(q.id); if (!def || def.metric !== 'mapsDriven' || q.done) continue;
     q.progress = Math.min(def.target, new Set(mapIds).size);
@@ -294,13 +294,23 @@ export function unlockHint(key) {
 
 // ---- Friend challenge seed codes (R-37) ----
 // Encodes only road seed + map + mode — no personal data. Format MAP-MODE-XXXX.
-const MAP_CODES = { city: 'SUN', desert: 'DES', forest: 'FOR', snow: 'SNO', highway: 'HWY' };
+const MAP_CODES = { city: 'SUN', desert: 'DES', forest: 'FOR', snow: 'SNO', highway: 'HWY', alpine: 'ALP' }; // v1.15 Alpine Pass seed code (old codes unchanged)
 const MODE_CODES = { endless: 'E', mission: 'M', timetrial: 'T', freedrive: 'F' };
 export function encodeSeed(mapId, mode, seedNum) {
   const n = (seedNum >>> 0) % 46656; // 36^3
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const code = chars[Math.floor(n / 1296)] + chars[Math.floor(n / 36) % 36] + chars[n % 36];
   return `${MAP_CODES[mapId] || 'SUN'}-${MODE_CODES[mode] || 'E'}${code}`;
+}
+// v1.15: THE run seed for a code, derived from the decoded fields only.
+// The sharer (who generates a code) and the friend (who types it) must
+// land on the identical number — the old flow hashed the code string on
+// one side and runSeed % 46656 on the other, so they never matched.
+export function seedRunSeed(mapId, mode, seed) {
+  const str = 'apex-seed:' + mapId + ':' + mode + ':' + ((seed >>> 0) % 46656);
+  let x = 2166136261;
+  for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); }
+  return x >>> 0;
 }
 export function decodeSeed(code) {
   const m = /^([A-Z]{3})-([EMTF])([0-9A-Z]{3})$/.exec(String(code || '').trim().toUpperCase());

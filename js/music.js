@@ -86,7 +86,7 @@ export function initMusic(AC, musicBus, sfxBus, noiseBuf) {
   }
   // WD-089: each map gets its own key colour; heavy weather thins
   // the arrangement (sparser, softer, no hats).
-  const MAP_TRANSPOSE = { city: 1, desert: 0.891, snow: 1.122, forest: 0.944, highway: 1.059 };
+  const MAP_TRANSPOSE = { city: 1, desert: 0.891, snow: 1.122, forest: 0.944, highway: 1.059, alpine: 1.189 }; // v1.15 alpine = brighter major-third lift
   function setColour(mapId, weatherType, weatherIntensity) {
     transpose = MAP_TRANSPOSE[mapId] || 1;
     thin = (weatherType === 'rain' || weatherType === 'fogbank' || weatherType === 'sandstorm')
